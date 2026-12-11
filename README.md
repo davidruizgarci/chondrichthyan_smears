@@ -4,7 +4,7 @@ Revisión y análisis de recuentos RBC/WBC en frotis de condrictios y comparaci�
 
 ## Editor web
 
-URL prevista, pendiente de activar y comprobar GitHub Pages:
+Editor publicado y carga comprobada el 11 de diciembre de 2026:
 https://davidruizgarci.github.io/chondrichthyan_smears/editor/
 
 La web permite abrir una carpeta local, revisar puntos, cajas y contornos y guardar una carpeta nueva sin ZIP. Usar Chrome o Edge de escritorio. Las imágenes y anotaciones de investigación se comparten por OneDrive, fuera del sitio público. El guardado no sobrescribe las fuentes ni sincroniza cambios entre revisores.

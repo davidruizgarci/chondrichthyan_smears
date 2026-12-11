@@ -2,7 +2,7 @@
 
 ## 1. Estado de esta preparación
 
-El editor está preparado en docs/editor y los scripts R existentes se conservan. No se han subido datos, hecho commits, realizado push ni activado Pages. David hará el push. La sesión abierta en localhost sigue intacta.
+Publicación autorizada y completada el 11 de diciembre de 2026. Commit inicial de publicación: f8d5cc7. Pages sirve main/docs y About enlaza al editor. Se comprobó la carga de la URL pública sin errores de consola. Los datos no se han subido y los scripts R existentes se conservan. El ensayo de revisión y guardado con datos del usuario sigue pendiente.
 
 ## 2. Revisar y subir
 
