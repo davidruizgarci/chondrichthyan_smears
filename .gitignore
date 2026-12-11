@@ -41,7 +41,7 @@ vignettes/*.pdf
 .env
 
 # pkgdown site
-docs/
+# docs/ is tracked for the public review editor.
 
 # translation temp files
 po/*~
