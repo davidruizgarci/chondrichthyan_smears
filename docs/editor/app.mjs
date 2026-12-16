@@ -1,4 +1,4 @@
-import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection} from './model.mjs';
+import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,matchesFilters} from './model.mjs?v=cell-filter-1';
 import {digest} from './storage.mjs';
 import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision} from './single-image.mjs?v=roi-set-1';
 
@@ -6,7 +6,10 @@ import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRe
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
 let project,folder,baseHash,index=0,selected=null,image=null,dirty=false,mode='select',gesture=null,history=[],busy=false,loadToken=0,files=null,readOnly=false,versions=[],activeSnapshot=null;
 const view={scale:1,x:0,y:0};
-const visible=c=>(!$('onlyNuclearCut').checked||c.nuclearSuggestion?.prediction==='suspected_cut')&&(!$('onlyPeripheral').checked||c.peripheralReview)&&(!c.autoSuppressed||$('showSuppressed').checked)&&(!$('onlyUnknown').checked||c.cls===null)&&(!$('onlyDoubtful').checked||c.doubtful);
+let classFilter='all';
+const classFilters=[['classAll','all'],['classRBC',0],['classGranulocyte',1],['classLymphocyte',2],['classThrombocyte',3],['classOther',4],['classUnknown','unknown']];
+const visible=c=>matchesFilters(c,{category:classFilter,onlyUnknown:$('onlyUnknown').checked,onlyDoubtful:$('onlyDoubtful').checked,onlyNuclearCut:$('onlyNuclearCut').checked,onlyPeripheral:$('onlyPeripheral').checked,showSuppressed:$('showSuppressed').checked});
+
 const field=()=>project?.images[index],cell=()=>field()?.cells.find(c=>c.id===selected&&!c.deleted);
 const clone=v=>structuredClone(v),clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
@@ -22,7 +25,10 @@ function refresh(){
   $('export').disabled=busy||!project;
   for(const id of ['reviewer','coverage','add','undo'])$(id).disabled=readOnly;
   if(!field())return;
+  if(cell()&&!visible(cell()))selected=null;
   const f=field(),s=counts(f),c=cell();
+  for(const [id,value] of classFilters){$(id).classList.toggle('active',classFilter===value);$(id).setAttribute('aria-pressed',String(classFilter===value));}
+  $('visibleCount').textContent=f.cells.filter(visible).length+' cajas visibles';
   $('specimen').textContent=project.specimen;
   $('fieldName').textContent=f.id+' · '+f.width+' × '+f.height+' px';
   $('fields').replaceChildren();
@@ -114,7 +120,7 @@ function draw(){
   if(!image)return;
   ctx.translate(view.x,view.y);ctx.scale(view.scale,view.scale);ctx.drawImage(image,0,0);
   if($('showBoxes').checked)for(const c of field().cells){
-    if(c.deleted||(!visible(c)&&c.id!==selected))continue;
+    if(!visible(c))continue;
     const [x,y,xx,yy]=c.box;ctx.strokeStyle=c.autoSuppressed?'#777777':c.nucleusVisibility==='incomplete'?'#ff3030':c.doubtful?'#ff1493':c.nuclearSuggestion?.prediction==='suspected_cut'&&!['complete','incomplete'].includes(c.nucleusVisibility)?'#ffb000':['#16d891','#ff8b38','#a78bfa','#facc15','#eeeeee'][c.cls]||'#00e4ff';ctx.setLineDash(c.doubtful?[6/view.scale,4/view.scale]:[]);ctx.lineWidth=(c.id===selected?3:1.5)/view.scale;ctx.strokeRect(x,y,xx-x,yy-y);
     if(c.id===selected){ctx.fillStyle='#fff';for(const [a,b] of [[x,y],[xx,y],[xx,yy],[x,yy]])ctx.fillRect(a-3/view.scale,b-3/view.scale,6/view.scale,6/view.scale);}
   }
@@ -166,7 +172,7 @@ $('onlyPeripheral').onchange=refresh;
 $('onlyNuclearCut').onchange=refresh;
 $('excludeCut').onclick=()=>{if(cell())change(()=>{removeDetection(cell(),field(),'cut_nucleus',$('reviewer').value);selected=null;});};
 $('restoreSuppressed').onclick=()=>{if(cell()?.autoSuppressed)change(()=>{cell().autoSuppressed=false;cell().suppressionRestoredBy=$('reviewer').value.trim();field().coverageReviewed=false;});};
-$('nextDoubtful').onclick=()=>{const cells=field()?.cells.filter(c=>!c.deleted&&c.doubtful)||[];if(!cells.length){status('No hay cajas dudosas.');return;}const at=cells.findIndex(c=>c.id===selected);select(cells[(at+1)%cells.length].id,true);};
+$('nextDoubtful').onclick=()=>{const cells=field()?.cells.filter(c=>visible(c)&&c.doubtful)||[];if(!cells.length){status('No hay cajas dudosas con estos filtros.');return;}const at=cells.findIndex(c=>c.id===selected);select(cells[(at+1)%cells.length].id,true);};
 // Retire false detections immediately while keeping provenance in saved JSON.
 $('remove').onclick=()=>{if(cell())change(()=>{removeDetection(cell(),field(),'false_detection',$('reviewer').value);selected=null;});};
 $('deleteBox').onclick=()=>$('remove').click();
@@ -179,9 +185,16 @@ $('overlap').onclick=()=>{
 $('boxReviewed').onchange=()=>{try{requireReviewer();change(()=>{cell().boxReviewed=$('boxReviewed').checked;cell().boxReviewer=project.reviewer;});}catch(e){refresh();status(e.message,true);}};
 $('coverage').onchange=()=>{try{requireReviewer();change(()=>{field().coverageReviewed=$('coverage').checked;field().coverageReviewer=project.reviewer;});}catch(e){refresh();status(e.message,true);}};
 $('reviewer').onchange=()=>{if(project&&!readOnly){project.reviewer=$('reviewer').value;changed();}};
-$('next').onclick=()=>{const cells=field()?.cells.filter(c=>!c.deleted&&c.cls===null)||[];if(!cells.length){status('No quedan cajas sin clasificar. Comprueba también las células omitidas.');return;}const at=cells.findIndex(c=>c.id===selected);select(cells[(at+1)%cells.length].id,true);};
+$('next').onclick=()=>{const cells=field()?.cells.filter(c=>visible(c)&&c.cls===null)||[];if(!cells.length){status('No hay cajas sin clasificar con estos filtros. Usa Todas o Sin clasificar para buscarlas.');return;}const at=cells.findIndex(c=>c.id===selected);select(cells[(at+1)%cells.length].id,true);};
 for(const name of ['select','add','pan'])$(name).onclick=()=>{mode=name;for(const id of ['select','add','pan'])$(id).classList.toggle('active',id===name);};
-$('fit').onclick=fit;$('onlyUnknown').onchange=refresh;$('showBoxes').onchange=draw;
+// Filter buttons are view-only; choosing a type clears a contradictory unclassified checkbox.
+for(const [id,value] of classFilters)$(id).onclick=()=>{classFilter=value;$('onlyUnknown').checked=false;refresh();};
+$('nextVisible').onclick=()=>{
+  const cells=field()?.cells.filter(visible)||[];
+  if(!cells.length){status('No hay cajas con esta combinación de filtros.');return;}
+  const at=cells.findIndex(c=>c.id===selected);select(cells[(at+1)%cells.length].id,true);
+};
+$('fit').onclick=fit;$('onlyUnknown').onchange=()=>{classFilter=$('onlyUnknown').checked?'unknown':'all';refresh();};$('showBoxes').onchange=draw;
 $('undo').onclick=()=>{if(!readOnly&&history.length){project=history.pop();selected=null;changed();refresh();}};
 document.addEventListener('keydown',e=>{if(busy||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;if(e.ctrlKey&&e.key.toLowerCase()==='z'){e.preventDefault();$('undo').click();}else if(e.key==='1')classify(0);else if(e.key==='2')classify(1);else if(e.key==='3')classify(2);else if(e.key==='4')classify(3);else if(e.key==='5')classify(4);else if(e.key==='0')classify(null);else if(e.key.toLowerCase()==='n')$('next').click();else if(e.key==='Delete')$('remove').click();});
 

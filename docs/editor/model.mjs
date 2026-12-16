@@ -109,3 +109,16 @@ export function removeDetection(cell,field,reason,reviewer){
   if(reason==='cut_nucleus'){cell.nucleusVisibility='incomplete';cell.nucleusReviewer=reviewer.trim();}
   field.coverageReviewed=false;
 }
+
+// 5. Display filters never alter annotation data or full-image counts/exports.
+export function matchesFilters(cell,filters={}){
+  if(cell.deleted)return false;
+  const category=filters.category??'all';
+  if(category!=='all'&&!(category==='unknown'&&cell.cls===null)&&category!==cell.cls)return false;
+  if(filters.onlyUnknown&&cell.cls!==null)return false;
+  if(filters.onlyDoubtful&&!cell.doubtful)return false;
+  if(filters.onlyNuclearCut&&cell.nuclearSuggestion?.prediction!=='suspected_cut')return false;
+  if(filters.onlyPeripheral&&!cell.peripheralReview)return false;
+  if(cell.autoSuppressed&&!filters.showSuppressed)return false;
+  return true;
+}

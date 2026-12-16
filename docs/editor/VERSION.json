@@ -1,7 +1,8 @@
 {
   "version": "2026-12-16",
-  "build": "roi-set-import-v1",
+  "build": "cell-type-filters-v1",
+  "roiSetImport": true,
+  "cellTypeFilters": true,
   "workflow": "single-image-box-review",
-  "annotationSchema": "smear-box-review/v2",
-  "roiSetImport": true
+  "annotationSchema": "smear-box-review/v2"
 }
