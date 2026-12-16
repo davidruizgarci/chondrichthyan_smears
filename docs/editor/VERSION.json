@@ -1,6 +1,6 @@
 {
   "version": "2026-12-16",
-  "build": "separate-exports-v1",
+  "build": "separate-exports-v2",
   "roiSetImport": true,
   "cellTypeFilters": true,
   "separateExports": true,

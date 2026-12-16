@@ -216,7 +216,7 @@ async function chooseDestination(){
   let chosen;
   try{chosen=await showDirectoryPicker(options);}catch(e){if(e.name!=='NotFoundError')throw e;chosen=await showDirectoryPicker({mode:'readwrite',id:'smear-review-save'});}
   if(chosen.name===field()?.id||['ROI','YOLO','Recuentos','Revisiones','JSON','Automatic','HumanReviewed','VersionPrevia'].includes(chosen.name))throw Error('Selecciona RevisionWeb; has elegido una carpeta de exportación o de una foto. No se ha guardado nada.');
-  destination=chosen;showDestination();
+  destination=chosen;formatState.clear();showSaveState();showDestination();
   const db=await dbReady;
   if(db){const tx=db.transaction('handles','readwrite');tx.objectStore('handles').put(chosen,'destination');}
   savedHashes.clear();return chosen;
