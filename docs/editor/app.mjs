@@ -158,7 +158,7 @@ canvas.onpointermove=e=>{
 };
 function finish(){const g=gesture;gesture=null;if(!g)return;if(g.kind==='add'){const a=g.start,b=g.current;if(Math.abs(a[0]-b[0])>=2&&Math.abs(a[1]-b[1])>=2)change(()=>{const id='CELL_'+crypto.randomUUID().slice(0,8);field().cells.push({id,box:[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])],cls:null,classConfirmed:false,boxReviewed:false,nucleusVisibility:'unassessed',autoSuppressed:false,doubtful:false,doubtNote:'',deleted:false,source:null});field().coverageReviewed=false;selected=id;});}refresh();}
 canvas.onpointerup=finish;canvas.onpointercancel=finish;
-canvas.onwheel=e=>{if(!image)return;e.preventDefault();const q=pointer(e),r=canvas.getBoundingClientRect(),s=clamp(view.scale*Math.exp(-e.deltaY*.0015),.03,10);view.x=e.clientX-r.left-q[0]*s;view.y=e.clientY-r.top-q[1]*s;view.scale=s;draw();};
+canvas.onwheel=e=>{if(!image||!e.ctrlKey)return;e.preventDefault();const q=pointer(e),r=canvas.getBoundingClientRect(),s=clamp(view.scale*Math.exp(-e.deltaY*.0015),.03,10);view.x=e.clientX-r.left-q[0]*s;view.y=e.clientY-r.top-q[1]*s;view.scale=s;draw();};
 canvas.oncontextmenu=e=>e.preventDefault();
 
 // 4. Explicit user actions assign classes, review geometry or retire detections.

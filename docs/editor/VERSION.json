@@ -1,6 +1,6 @@
 {
   "version": "2026-12-16",
-  "build": "scrollable-viewer-v1",
+  "build": "scrollable-viewer-v2",
   "roiSetImport": true,
   "cellTypeFilters": true,
   "separateExports": true,
@@ -8,5 +8,7 @@
   "workflow": "single-image-box-review",
   "annotationSchema": "smear-box-review/v2",
   "pageScroll": true,
-  "enlargedViewer": true
+  "enlargedViewer": true,
+  "plainWheelScroll": true,
+  "ctrlWheelZoom": true
 }
