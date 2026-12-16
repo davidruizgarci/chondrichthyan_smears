@@ -1,6 +1,6 @@
 import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection} from './model.mjs';
 import {digest} from './storage.mjs';
-import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision} from './single-image.mjs';
+import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision} from './single-image.mjs?v=roi-set-1';
 
 // 1. Keep browser edits separate from immutable photographs and proposals.
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
@@ -90,6 +90,7 @@ $('annotationFiles').onchange=async e=>{
     const raw=new Uint8Array(await photoFile.arrayBuffer());
     const data=await importAnnotations(chosen,project,await digest(raw));
     await installSingle(data);
+    if(data.geometryOnlyImport)status('Conjunto ROI abierto: '+data.geometryOnlyImport.roiCount+' rectángulos editables. Importación de geometría; para recuperar clases y revisiones completas, abre el JSON.');
   }catch(e){status('No se cargaron las anotaciones: '+e.message,true);}finally{setBusy(false);}
 };
 async function load(i){

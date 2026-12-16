@@ -1,5 +1,7 @@
 {
   "version": "2026-12-16",
+  "build": "roi-set-import-v1",
   "workflow": "single-image-box-review",
-  "annotationSchema": "smear-box-review/v2"
+  "annotationSchema": "smear-box-review/v2",
+  "roiSetImport": true
 }

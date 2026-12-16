@@ -15,16 +15,33 @@ export async function importAnnotations(files,current,sha){
     return validate({...structuredClone(source),images:[f],parentAnnotation:{name:json[0].name,sha256:await digest(new Uint8Array(await json[0].arrayBuffer()))}});
   }
 
-  // Standalone ImageJ rectangles carry no reliable image identity or approval.
+  // ROI sets carry geometry, not the complete review record; import without inferred approval.
   const next=structuredClone(current),f=next.images[0];
   f.cells=[];f.coverageReviewed=false;f.processingComplete=false;
+  const roiFiles=[];
   for(const file of files){
+    if(file.name.toLowerCase().endsWith('.zip'))roiFiles.push(...await readROISet(file));
+    else if(file.name.toLowerCase().endsWith('.roi'))roiFiles.push(file);
+    else throw Error('Selecciona un JSON, ROI rectangulares o conjuntos ZIP de ImageJ');
+  }
+  if(!roiFiles.length)throw Error('El archivo no contiene ROI rectangulares');
+  const seen=new Map();
+  for(const file of roiFiles){
     const raw=await file.arrayBuffer(),v=new DataView(raw);
     if(raw.byteLength<64||v.getUint32(0)!==0x496f7574||v.getUint8(6)!==1)throw Error('Solo ROI rectangulares ImageJ: '+file.name);
     let box=[v.getUint16(10),v.getUint16(8),v.getUint16(14),v.getUint16(12)];
     if(v.getUint16(50)&128){const x=v.getFloat32(18),y=v.getFloat32(22);box=[x,y,x+v.getFloat32(26),y+v.getFloat32(30)];}
-    f.cells.push({id:'ROI_'+String(f.cells.length+1).padStart(4,'0'),box,cls:null,classConfirmed:false,boxReviewed:false,nucleusVisibility:'unassessed',autoSuppressed:false,doubtful:false,doubtNote:'',deleted:false,source:{method:'ImageJ rectangle import; image association supplied by user',name:file.name,sha256:await digest(new Uint8Array(raw))}});
+    const name=file.name.split('/').at(-1);
+    const named=name.match(/^(.+)_(RBC|Granulocyte|Lymphocyte|Thrombocyte|Other|SIN_CLASIFICAR)(_DUDOSA)?\.roi$/i);
+    const id=named?named[1]:'ROI_'+String(f.cells.length+1).padStart(4,'0');
+    if(seen.has(id)){
+      if(JSON.stringify(seen.get(id))!==JSON.stringify(box))throw Error('Dos versiones distintas del mismo ROI: '+id);
+      continue;
+    }
+    seen.set(id,box);
+    f.cells.push({id,box,cls:null,classConfirmed:false,boxReviewed:false,nucleusVisibility:'unassessed',autoSuppressed:false,doubtful:!!named?.[3],doubtNote:'',deleted:false,source:{method:'ImageJ rectangle/set import; geometry only; image association supplied by user',name:file.name,classHintNotConfirmed:named?.[2]||null,sha256:await digest(new Uint8Array(raw))}});
   }
+  next.geometryOnlyImport={roiCount:f.cells.length,reviewStatesRestored:false,note:'ROI sets do not preserve full JSON review metadata'};
   return validate(next);
 }
 
@@ -139,4 +156,46 @@ export async function preferredRevision(root,current,sha){
     }catch(e){if(e.name!=='NotFoundError')throw e;}
   }
   throw Error('No hay revisión humana ni borrador automático para esta foto en el destino elegido.');
+}
+
+// 6. Read standard ImageJ ZIP sets (stored or deflated) without extracting to disk or installing dependencies.
+export async function readROISet(file){
+  if(file.size>32*1024*1024)throw Error('El conjunto ROI supera 32 MB');
+  const raw=new Uint8Array(await file.arrayBuffer()),v=new DataView(raw.buffer);
+  let end=-1;
+  for(let at=raw.length-22;at>=Math.max(0,raw.length-65557);at--)if(v.getUint32(at,true)===0x06054b50&&at+22+v.getUint16(at+20,true)===raw.length){end=at;break;}
+  if(end<0)throw Error('ZIP incompleto o incompatible');
+  if(v.getUint16(end+4,true)||v.getUint16(end+6,true))throw Error('ZIP dividido no compatible');
+  const count=v.getUint16(end+10,true),length=v.getUint32(end+12,true),start=v.getUint32(end+16,true);
+  if(count>20000||start+length>end)throw Error('Directorio ZIP incompatible');
+  let at=start,total=0;const files=[];
+  for(let n=0;n<count;n++){
+    if(at+46>start+length||v.getUint32(at,true)!==0x02014b50)throw Error('Entrada ZIP dañada');
+    const flags=v.getUint16(at+8,true),method=v.getUint16(at+10,true),crc=v.getUint32(at+16,true),compressed=v.getUint32(at+20,true),size=v.getUint32(at+24,true);
+    const nameLength=v.getUint16(at+28,true),extra=v.getUint16(at+30,true),comment=v.getUint16(at+32,true),offset=v.getUint32(at+42,true);
+    if(at+46+nameLength+extra+comment>start+length)throw Error('Nombre ZIP truncado');
+    const name=new TextDecoder().decode(raw.subarray(at+46,at+46+nameLength));at+=46+nameLength+extra+comment;
+    if(!name.toLowerCase().endsWith('.roi'))continue;
+    if(name.startsWith('/')||name.includes('\\')||name.split('/').some(p=>p==='..'||p==='.')||flags&1)throw Error('Ruta o cifrado ZIP no permitido');
+    if(offset+30>start||v.getUint32(offset,true)!==0x04034b50)throw Error('Cabecera ROI dañada');
+    const localNameLength=v.getUint16(offset+26,true);
+    const begin=offset+30+localNameLength+v.getUint16(offset+28,true);
+    if(v.getUint16(offset+8,true)!==method||new TextDecoder().decode(raw.subarray(offset+30,offset+30+localNameLength))!==name)throw Error('Cabeceras ZIP incoherentes');
+    total+=size;
+    if(size>4*1024*1024||total>32*1024*1024||begin+compressed>start)throw Error('Tamaño ROI no permitido');
+    let data=raw.slice(begin,begin+compressed);
+    if(method===8){
+      const reader=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+      const chunks=[];let expanded=0;
+      try{while(true){const {value,done}=await reader.read();if(done)break;expanded+=value.length;if(expanded>size)throw Error('Tamaño descomprimido incompatible');chunks.push(value);}}
+      finally{await reader.cancel();}
+      data=new Uint8Array(expanded);let pos=0;for(const chunk of chunks){data.set(chunk,pos);pos+=chunk.length;}
+    }else if(method!==0)throw Error('Compresión ZIP no compatible');
+    if(data.length!==size)throw Error('ROI truncado');
+    let checksum=0xffffffff;
+    for(const byte of data){checksum^=byte;for(let i=0;i<8;i++)checksum=(checksum>>>1)^((checksum&1)?0xedb88320:0);}
+    if(((checksum^0xffffffff)>>>0)!==crc)throw Error('El ZIP no supera la comprobación CRC: '+name);
+    files.push(new File([data],name));
+  }
+  return files;
 }
