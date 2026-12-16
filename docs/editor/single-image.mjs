@@ -1,4 +1,4 @@
-import {validate,exportsFor,upgrade,zipFiles} from './model.mjs?v=separate-export-1';
+import {validate,exportsFor,upgrade,zipFiles} from './model.mjs?v=unified-roi-1';
 import {digest} from './storage.mjs';
 
 // 1. Match the selected photo by bytes; retain one field and all provenance.
@@ -18,13 +18,16 @@ export async function importAnnotations(files,current,sha){
   // ROI sets carry geometry, not the complete review record; import without inferred approval.
   const next=structuredClone(current),f=next.images[0];
   f.cells=[];f.coverageReviewed=false;f.processingComplete=false;
-  const roiFiles=[];
+  const roiFiles=[];let reviewSet=null,reviewFile=null;
   for(const file of files){
-    if(file.name.toLowerCase().endsWith('.zip'))roiFiles.push(...await readROISet(file));
+    if(file.name.toLowerCase().endsWith('.zip')){
+      const set=await readROISet(file);roiFiles.push(...set);
+      if(set.reviewMetadata){if(files.length!==1)throw Error('Abre el conjunto completo sin mezclarlo con otros archivos');reviewSet=set.reviewMetadata;reviewFile=file;}
+    }
     else if(file.name.toLowerCase().endsWith('.roi'))roiFiles.push(file);
     else throw Error('Selecciona un JSON, ROI rectangulares o conjuntos ZIP de ImageJ');
   }
-  if(!roiFiles.length)throw Error('El archivo no contiene ROI rectangulares');
+  if(!roiFiles.length&&!reviewSet)throw Error('El archivo no contiene ROI rectangulares');
   const seen=new Map();
   for(const file of roiFiles){
     const raw=await file.arrayBuffer(),v=new DataView(raw);
@@ -40,6 +43,16 @@ export async function importAnnotations(files,current,sha){
     }
     seen.set(id,box);
     f.cells.push({id,box,cls:null,classConfirmed:false,boxReviewed:false,nucleusVisibility:'unassessed',autoSuppressed:false,doubtful:!!named?.[3],doubtNote:'',deleted:false,source:{method:'ImageJ rectangle/set import; geometry only; image association supplied by user',name:file.name,classHintNotConfirmed:named?.[2]||null,sha256:await digest(new Uint8Array(raw))}});
+  }
+  if(reviewSet){
+    if(reviewSet.schema!=='imagej-roi-set-review/v1')throw Error('Metadatos del conjunto ROI incompatibles');
+    const restored=await importAnnotations([new File([JSON.stringify(reviewSet.project)],'smear-review.json')],current,sha);
+    const active=restored.images[0].cells.filter(c=>!c.deleted&&!c.autoSuppressed&&c.nucleusVisibility!=='incomplete');
+    if(active.length!==f.cells.length)throw Error('Los ROI y sus metadatos no contienen las mismas células');
+    for(const c of active){const found=f.cells.find(r=>r.id===c.id);if(!found||found.box.some((v,i)=>Math.abs(v-c.box[i])>.001))throw Error('Geometría del ROI distinta de sus metadatos: '+c.id);}
+    restored.roiSetImport={restoredMetadata:true,roiCount:active.length,source:reviewFile.name};
+    restored.parentAnnotation={name:reviewFile.name,sha256:reviewSet.sourceHumanJSONHash||await digest(new Uint8Array(await reviewFile.arrayBuffer())),archiveSha256:await digest(new Uint8Array(await reviewFile.arrayBuffer()))};
+    return validate(restored);
   }
   next.geometryOnlyImport={roiCount:f.cells.length,reviewStatesRestored:false,note:'ROI sets do not preserve full JSON review metadata'};
   return validate(next);
@@ -131,7 +144,7 @@ export async function saveOrganized(root,revision,expectedHash,mode='all'){
   if((latest?await digest(latest):null)!==currentHash)throw Error('La revisión cambió durante el guardado; no se ha sustituido nada.');
   await write(lock,JSON.stringify({backup,startedAt:new Date().toISOString()}));
   for(const tree of selectedTrees.filter(tree=>tree!=='JSON'))try{await(await(await root.getDirectoryHandle(tree)).getDirectoryHandle('HumanReviewed')).removeEntry(id,{recursive:true});}catch(e){if(e.name!=='NotFoundError')throw e;}
-  const files=exportsFor(revision.project);
+  const files=exportsFor(revision.project,{sourceHumanJSONHash:currentHash});
   for(const [p,data]of files){
     if(!selectedTrees.includes(p.split('/')[0]))continue;
     let target;
@@ -186,7 +199,8 @@ export async function readROISet(file){
     const nameLength=v.getUint16(at+28,true),extra=v.getUint16(at+30,true),comment=v.getUint16(at+32,true),offset=v.getUint32(at+42,true);
     if(at+46+nameLength+extra+comment>start+length)throw Error('Nombre ZIP truncado');
     const name=new TextDecoder().decode(raw.subarray(at+46,at+46+nameLength));at+=46+nameLength+extra+comment;
-    if(!name.toLowerCase().endsWith('.roi'))continue;
+    const isReview=name==='smear-review.json';
+    if(!name.toLowerCase().endsWith('.roi')&&!isReview)continue;
     if(name.startsWith('/')||name.includes('\\')||name.split('/').some(p=>p==='..'||p==='.')||flags&1)throw Error('Ruta o cifrado ZIP no permitido');
     if(offset+30>start||v.getUint32(offset,true)!==0x04034b50)throw Error('Cabecera ROI dañada');
     const localNameLength=v.getUint16(offset+26,true);
@@ -206,7 +220,8 @@ export async function readROISet(file){
     let checksum=0xffffffff;
     for(const byte of data){checksum^=byte;for(let i=0;i<8;i++)checksum=(checksum>>>1)^((checksum&1)?0xedb88320:0);}
     if(((checksum^0xffffffff)>>>0)!==crc)throw Error('El ZIP no supera la comprobación CRC: '+name);
-    files.push(new File([data],name));
+    if(isReview){if(files.reviewMetadata)throw Error('Metadatos duplicados en el conjunto ROI');files.reviewMetadata=JSON.parse(new TextDecoder().decode(data));}
+    else files.push(new File([data],name));
   }
   return files;
 }

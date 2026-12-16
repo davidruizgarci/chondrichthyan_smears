@@ -1,6 +1,6 @@
-import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,matchesFilters} from './model.mjs?v=separate-export-1';
+import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,matchesFilters} from './model.mjs?v=unified-roi-1';
 import {digest} from './storage.mjs';
-import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=separate-export-1';
+import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=unified-roi-1';
 
 // 1. Keep browser edits separate from immutable photographs and proposals.
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
@@ -97,7 +97,8 @@ $('annotationFiles').onchange=async e=>{
     const raw=new Uint8Array(await photoFile.arrayBuffer());
     const data=await importAnnotations(chosen,project,await digest(raw));
     await installSingle(data);
-    if(data.geometryOnlyImport)status('Conjunto ROI abierto: '+data.geometryOnlyImport.roiCount+' rectángulos editables. Importación de geometría; para recuperar clases y revisiones completas, abre el JSON.');
+    if(data.roiSetImport)status('Conjunto completo abierto: '+data.roiSetImport.roiCount+' rectángulos con sus categorías, dudas y procedencia.');
+    else if(data.geometryOnlyImport)status('Conjunto ROI abierto: '+data.geometryOnlyImport.roiCount+' rectángulos editables. Importación de geometría; para recuperar clases y revisiones completas, abre el JSON.');
   }catch(e){status('No se cargaron las anotaciones: '+e.message,true);}finally{setBusy(false);}
 };
 async function load(i){

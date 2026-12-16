@@ -1,6 +1,6 @@
 {
   "version": "2026-12-16",
-  "build": "scrollable-viewer-v2",
+  "build": "single-labelled-roi-set-v1",
   "roiSetImport": true,
   "cellTypeFilters": true,
   "separateExports": true,
@@ -10,5 +10,6 @@
   "pageScroll": true,
   "enlargedViewer": true,
   "plainWheelScroll": true,
-  "ctrlWheelZoom": true
+  "ctrlWheelZoom": true,
+  "singleLabelledROISet": true
 }

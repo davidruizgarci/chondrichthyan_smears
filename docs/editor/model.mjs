@@ -57,25 +57,27 @@ export function counts(field){
   return {...result,excludedNucleus:field.cells.filter(c=>c.deletionReason==='cut_nucleus'||c.nucleusVisibility==='incomplete').length,suppressed:field.cells.filter(c=>!c.deleted&&c.autoSuppressed).length,unknown:active.filter(c=>c.cls===null).length,doubtful:active.filter(c=>c.doubtful).length,ratio:result.RBC?result.Granulocyte/result.RBC:null,total:active.length};
 }
 
-// 3. Export one rectangle set per category; doubtful cells are retained but block training approval.
-export function exportsFor(project){
+// 3. Export one complete labelled rectangle set per image; doubtful cells are retained but block training approval.
+export function exportsFor(project,options={}){
   validate(project);const files=new Map(),rows=[],fields=[];
   files.set('YOLO/classes.txt',CLASSES.join('\n')+'\n');
   files.set('YOLO/taxonomy.json',JSON.stringify({schema:project.schema,classes:CLASSES},null,2));
   for(const f of project.images){
-    const active=f.cells.filter(c=>!c.deleted&&!c.autoSuppressed&&c.nucleusVisibility!=='incomplete'),stats=counts(f),groups=new Map(),labels=[],all=[];
+    const active=f.cells.filter(c=>!c.deleted&&!c.autoSuppressed&&c.nucleusVisibility!=='incomplete'),stats=counts(f),labels=[],all=[];
     for(const c of active){
       const [x1,y1,x2,y2]=c.box,name=c.cls===null?'SIN_CLASIFICAR':CLASSES[c.cls];
-      if(!groups.has(name))groups.set(name,[]);
       const roiName=c.id.replace(/[^\w-]/g,'_')+'_'+name+(c.doubtful?'_DUDOSA':'')+'.roi';
       const rectangle=encodeRectangleROI(c.box);
-      if(c.doubtful)new DataView(rectangle.buffer).setUint32(40,0xffff1493);
-      groups.get(name).push([roiName,rectangle]);all.push([roiName,rectangle]);
+      const colour=c.doubtful?0xffff1493:([0xff16d891,0xffff8b38,0xffa78bfa,0xfffacc15,0xffeeeeee][c.cls]??0xff00e4ff);
+      new DataView(rectangle.buffer).setUint32(40,colour);
+      all.push([roiName,rectangle]);
       rows.push({specimen:project.specimen,reviewer:project.reviewer,image_id:f.id,cell_id:c.id,class:name,legacy_class:c.legacyClass||'',doubtful:c.doubtful,doubt_note:c.doubtNote||'',doubt_reviewer:c.doubtReviewer||'',x1,y1,x2,y2,box_reviewed:c.boxReviewed,class_confirmed:c.classConfirmed,nucleus_visibility:c.nucleusVisibility});
       if(c.cls!==null&&!c.doubtful)labels.push([c.cls,((x1+x2)/2/f.width).toFixed(8),((y1+y2)/2/f.height).toFixed(8),((x2-x1)/f.width).toFixed(8),((y2-y1)/f.height).toFixed(8)].join(' '));
     }
-    if(all.length)files.set(`ROI/${f.id}_TODAS.zip`,roiZip(all));
-    for(const [name,entries] of groups)files.set(`ROI/${f.id}_${name}.zip`,roiZip(entries));
+    // Embed the full review so one ZIP restores classes, doubts and provenance in the web editor.
+    const review={schema:'imagej-roi-set-review/v1',sourceHumanJSONHash:options.sourceHumanJSONHash??null,project:{...structuredClone(project),images:[structuredClone(f)]}};
+    const metadata=new TextEncoder().encode(JSON.stringify(review));
+    files.set(`ROI/${f.id}_TODAS.zip`,roiZip([...all,['smear-review.json',metadata]]));
     if(labels.length)files.set(`YOLO/${eligible(f)?'Revisado':'Pendiente_NO_ENTRENAR'}/${f.id}.txt`,labels.join('\n')+'\n');
     files.set(`Recuentos/${f.id}_excluded_pending.json`,JSON.stringify(f.cells.filter(c=>c.deleted||c.autoSuppressed||c.nucleusVisibility==='incomplete'),null,2));
     fields.push({specimen:project.specimen,image_id:f.id,...stats,ratio_provisional:!eligible(f),coverage_reviewed:f.coverageReviewed,yolo_eligible:eligible(f)});
