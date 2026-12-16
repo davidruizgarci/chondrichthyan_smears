@@ -1,6 +1,6 @@
-import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,matchesFilters} from './model.mjs?v=cell-filter-1';
+import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,matchesFilters} from './model.mjs?v=separate-export-1';
 import {digest} from './storage.mjs';
-import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision} from './single-image.mjs?v=roi-set-1';
+import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=separate-export-1';
 
 // 1. Keep browser edits separate from immutable photographs and proposals.
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
@@ -13,16 +13,17 @@ const visible=c=>matchesFilters(c,{category:classFilter,onlyUnknown:$('onlyUnkno
 const field=()=>project?.images[index],cell=()=>field()?.cells.find(c=>c.id===selected&&!c.deleted);
 const clone=v=>structuredClone(v),clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
-function setBusy(value){busy=value;document.querySelector('main').inert=value;$('open').disabled=value;$('connect').disabled=value;$('save').disabled=value||!project||readOnly;}
-function changed(){dirty=true;$('dirty').textContent='Cambios sin guardar';}
+const formatState=new Set();
+const exportButtons=['save','saveJSON','export','exportYOLO','bundle'];
+function setBusy(value){busy=value;document.querySelector('main').inert=value;$('open').disabled=value;$('connect').disabled=value;for(const id of exportButtons)$(id).disabled=value||!project||readOnly;}
+function changed(){formatState.clear();showSaveState();dirty=true;$('dirty').textContent='Cambios sin guardar';}
 function change(fn){if(!project||busy||readOnly)return;history.push(clone(project));if(history.length>30)history.shift();fn();changed();refresh();}
 function requireReviewer(){if(!$('reviewer').value.trim())throw Error('Escribe tu nombre de revisor');project.reviewer=$('reviewer').value.trim();}
 function select(id,centre=false){selected=id;if(centre&&cell()){const b=cell().box;view.scale=Math.min(5,Math.max(1.5,Math.min(canvas.clientWidth/(b[2]-b[0]+80),canvas.clientHeight/(b[3]-b[1]+80))));view.x=canvas.clientWidth/2-(b[0]+b[2])/2*view.scale;view.y=canvas.clientHeight/2-(b[1]+b[3])/2*view.scale;}refresh();}
 
 // 1.1. Display actual assigned counts and keep unprocessed fields explicit.
 function refresh(){
-  $('save').disabled=busy||!project||readOnly;
-  $('export').disabled=busy||!project;
+  for(const id of exportButtons)$(id).disabled=busy||!project||readOnly;
   for(const id of ['reviewer','coverage','add','undo'])$(id).disabled=readOnly;
   if(!field())return;
   if(cell()&&!visible(cell()))selected=null;
@@ -33,8 +34,7 @@ function refresh(){
   $('fieldName').textContent=f.id+' · '+f.width+' × '+f.height+' px';
   $('fields').replaceChildren();
   project.images.forEach((f,i)=>{const b=document.createElement('button');b.textContent=f.id.split('_').at(-1)+' · '+f.cells.filter(c=>!c.deleted).length+' cajas'+(f.processingComplete?'':' · cobertura pendiente');b.className=i===index?'current':'';b.onclick=()=>load(i);$('fields').append(b);});
-  $('counts').textContent=LABELS.map((name,i)=>name+': '+s[CLASSES[i]]).join('\n')+`\nRetiradas por núcleo cortado: ${s.excludedNucleus}\nDuplicados apartados: ${s.suppressed}\nSin clasificar: ${s.unknown} · Dudosas: ${s.doubtful}\nGranulocitos/RBC: ${s.ratio===null?'—':s.ratio.toFixed(4)}${eligible(f)?'':' (provisional)'}`;
-  $('counts').style.whiteSpace='pre-line';
+  renderCounts(s,eligible(f));
   $('coverage').checked=f.coverageReviewed===true;
   $('eligibility').textContent=eligible(f)?'Campo listo para exportación YOLO revisada':'Etiquetas pendientes: revisar clases, cajas y cobertura';
   $('selection').textContent=c?c.id+' · '+label(c):'Selecciona un rectángulo';
@@ -84,6 +84,7 @@ $('photoFile').onchange=async e=>{
   }catch(e){status(e.message,true);}finally{setBusy(false);}
 };
 async function installSingle(data){
+  formatState.clear();showSaveState();
   project=validate(data);index=0;selected=null;history=[];dirty=false;readOnly=false;
   $('reviewer').value=project.reviewer||'';$('dirty').textContent='Sin cambios';
   await load(0);
@@ -221,20 +222,27 @@ async function chooseDestination(){
   savedHashes.clear();return chosen;
 }
 $('changeDestination').onclick=async()=>{try{await chooseDestination();}catch(e){status(e.name==='AbortError'?'Selección cancelada; tus cambios siguen abiertos.':e.message,true);}};
-async function saveAll(){
+async function saveAll(mode='all'){
   if(!project||busy)return;
   try{
     requireReviewer();
     let root=destination;
     if(root&&(root.name===field()?.id||['ROI','YOLO','Recuentos','Revisiones','JSON','Automatic','HumanReviewed','VersionPrevia'].includes(root.name))){destination=null;root=null;showDestination();}
     if(!root)root=await chooseDestination();
-    if(root.requestPermission&&await root.requestPermission({mode:'readwrite'})!=='granted')throw Error('No se concedió permiso de escritura');
-    setBusy(true);status('Guardando revisión, ROI, YOLO y recuentos…');
+    if(root.queryPermission&&await root.queryPermission({mode:'readwrite'})!=='granted'&&await root.requestPermission({mode:'readwrite'})!=='granted')throw Error('No se concedió permiso de escritura');
+    setBusy(true);status('Guardando '+(mode==='all'?'todos los formatos':mode.toUpperCase())+' en sus carpetas…');
     const revision=makeRevision(project),key=project.images[0].id;
-    const result=await saveOrganized(root,revision,savedHashes.get(key));
-    savedHashes.set(key,result.sha256);project=result.project;dirty=false;$('dirty').textContent='Revisión y exportaciones guardadas';
-    status('Guardado verificado en '+root.name+': '+result.jsonPath+'. ROI/HumanReviewed/'+key+' y YOLO/HumanReviewed/'+key+'.'+(result.backup?' Versión anterior conservada.':''));
+    const result=await saveOrganized(root,revision,savedHashes.get(key),mode);
+    savedHashes.set(key,result.sha256);
+    if(result.savedJSON){project=result.project;dirty=false;$('dirty').textContent='JSON revisado guardado';}
+    for(const format of result.formats)formatState.add(format);
+    showSaveState();
+    const paths=result.formats.map(format=>format+'/HumanReviewed/'+key).join(' · ');
+    status('Guardado verificado: '+paths+'.'+(result.backup?' Versión anterior conservada.':'')+(!result.savedJSON?' El JSON no se ha actualizado.':''));
   }catch(e){status(e.name==='AbortError'?'Guardado cancelado; tus cambios siguen abiertos.':'No se completó el guardado: '+e.message+' Puedes descargar un JSON de rescate sin cerrar esta página.',true);}finally{setBusy(false);refresh();}
+}
+function showSaveState(){
+  $('saveSummary').textContent='Exportaciones en esta sesión: '+['JSON','ROI','YOLO'].map(format=>format+': '+(formatState.has(format)?'guardado':'pendiente')).join(' · ');
 }
 $('loadSaved').onclick=async()=>{
   if(!project)return;
@@ -245,7 +253,15 @@ $('loadSaved').onclick=async()=>{
     await installSingle(saved.project);status('Abierta '+saved.branch+': '+saved.path);
   }catch(e){status(e.message,true);}
 };
-$('save').onclick=saveAll;$('export').onclick=saveAll;
+$('save').onclick=()=>saveAll('all');
+$('saveJSON').onclick=()=>saveAll('json');
+$('export').onclick=()=>saveAll('roi');
+$('exportYOLO').onclick=()=>saveAll('yolo');
+$('bundle').onclick=async()=>{
+  if(!project||busy)return;
+  try{requireReviewer();setBusy(true);const pack=await reviewBundle(makeRevision(project));download(pack.name,pack.bytes,'application/zip');status('ZIP completo solicitado a Descargas: JSON, ROI y YOLO. No se han actualizado las carpetas ni marcado el trabajo como guardado.');}
+  catch(e){status('No se pudo crear el ZIP: '+e.message,true);}finally{setBusy(false);}
+};
 $('rescue').onclick=()=>{if(!project)return;const revision=makeRevision(project);download(revision.name,JSON.stringify(revision.project,null,2),'application/json');status('JSON de rescate solicitado a Descargas. Las exportaciones no se han actualizado.');};
 function download(name,data,type){
   const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');
@@ -253,3 +269,21 @@ function download(name,data,type){
 }
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
 new ResizeObserver(resize).observe($('canvasWrap'));
+
+// 6. Keep cell categories, review workload and exclusions in separate count cards.
+function renderCounts(stats,approved){
+  const root=$('counts');root.replaceChildren();
+  const groups=[['Tipos celulares',LABELS.map((label,i)=>[label,stats[CLASSES[i]]])],['Pendientes',[['Sin clasificar',stats.unknown],['Dudosas',stats.doubtful]]],['Exclusiones',[['Núcleo cortado',stats.excludedNucleus],['Duplicados',stats.suppressed]]]];
+  for(const [title,rows] of groups){
+    const section=document.createElement('section');section.className='count-card';
+    const heading=document.createElement('h4');heading.textContent=title;section.append(heading);
+    const list=document.createElement('dl');
+    for(const [label,value] of rows){const row=document.createElement('div');row.className='count-row';const name=document.createElement('dt');name.textContent=label;const number=document.createElement('dd');number.textContent=value;row.append(name,number);list.append(row);}
+    section.append(list);root.append(section);
+  }
+  const ratio=document.createElement('section');ratio.className='count-card ratio-card';
+  const title=document.createElement('h4');title.textContent='Granulocitos / RBC';
+  const value=document.createElement('strong');value.textContent=stats.ratio===null?'—':stats.ratio.toFixed(4);
+  const state=document.createElement('span');state.className=approved?'count-state':'count-state provisional';state.textContent=approved?'Revisión completa':'Provisional';
+  ratio.append(title,value,state);root.append(ratio);
+}

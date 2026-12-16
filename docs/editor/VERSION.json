@@ -1,8 +1,10 @@
 {
   "version": "2026-12-16",
-  "build": "cell-type-filters-v1",
+  "build": "separate-exports-v1",
   "roiSetImport": true,
   "cellTypeFilters": true,
+  "separateExports": true,
+  "structuredCounts": true,
   "workflow": "single-image-box-review",
   "annotationSchema": "smear-box-review/v2"
 }

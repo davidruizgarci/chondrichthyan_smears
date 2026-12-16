@@ -122,3 +122,6 @@ export function matchesFilters(cell,filters={}){
   if(cell.autoSuppressed&&!filters.showSuppressed)return false;
   return true;
 }
+
+// 6. Reuse the standard ZIP writer for the optional portable review package.
+export const zipFiles=roiZip;
