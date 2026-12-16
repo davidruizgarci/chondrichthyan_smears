@@ -3,5 +3,13 @@
 /* Structured count rows keep labels on one line and values aligned. */
 #counts{font-size:13px;font-weight:400;line-height:1.35;display:grid;gap:12px}.counts-title{margin:18px 0 12px}.count-card{background:#f8fafb;border:1px solid #dce5e9;border-radius:10px;overflow:hidden}.count-card h4{font-size:11px;text-transform:uppercase;letter-spacing:.055em;color:#627780;margin:0;padding:10px 11px;background:#edf3f5;border-bottom:1px solid #dce5e9}.count-card dl{margin:0;padding:0 10px}.count-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:6px;align-items:center;padding:9px 0;border-bottom:1px solid #e3eaed}.count-row:last-child{border-bottom:0}.count-row dt{white-space:nowrap;margin:0;font-size:13px}.count-row dd{margin:0;min-width:28px;text-align:right;font-size:16px;font-weight:650;font-variant-numeric:tabular-nums}.ratio-card{padding-bottom:11px}.ratio-card strong{display:block;font-size:23px;margin:9px 11px 6px;font-variant-numeric:tabular-nums}.count-state{display:inline-block;margin:0 11px;border-radius:12px;padding:3px 8px;font-size:11px;background:#dcefe5;color:#226044}.count-state.provisional{background:#fff0d6;color:#80581b}.save-summary{margin:0;padding:7px 24px;font-size:12px;color:#526b74;background:#f4f7f8}header{gap:16px;flex-wrap:wrap}header>div:last-child{display:flex;flex-wrap:wrap;gap:7px;align-items:center}header button{font-size:13px}#save{font-weight:600}#bundle{border-style:dashed}@media(max-width:1050px){.count-card h4{padding:9px}.count-card dl{padding:0 8px}.count-row dt{font-size:12px}.count-row dd{font-size:15px}}
 
-/* Keep the editor within the viewport while its own panels scroll independently. */
-body{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}header,.destination-bar,#saveSummary,#status{flex-shrink:0}.destination-bar{display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding:8px 24px;background:#edf3f5;border-top:1px solid #dce5e9}.destination-bar p{flex:1 1 300px;margin:0;font-size:12px}.destination-bar button{font-size:12px;padding:7px 9px}main{height:auto;flex:1;min-height:0}#canvasWrap{min-height:180px}
+/* Let the whole page scroll so the header can leave the viewport and the image has room. */
+body{height:auto;min-height:100vh;min-height:100dvh;display:block;overflow-x:hidden;overflow-y:auto}
+.destination-bar{display:flex;gap:7px;align-items:center;flex-wrap:wrap;padding:8px 24px;background:#edf3f5;border-top:1px solid #dce5e9}
+.destination-bar p{flex:1 1 300px;margin:0;font-size:12px}.destination-bar button{font-size:12px;padding:7px 9px}
+main{height:auto;min-height:0;align-items:start}
+aside{overflow:visible;min-height:100%}
+.workspace{min-height:0}
+#canvasWrap{flex:none;height:82vh;height:82dvh;min-height:560px;max-height:1400px}
+footer{gap:12px;flex-wrap:wrap}
+@media(max-width:1050px){#canvasWrap{height:80vh;height:80dvh;min-height:500px}}
