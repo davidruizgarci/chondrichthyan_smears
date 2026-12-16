@@ -1,0 +1,5 @@
+{
+  "version": "2026-12-16",
+  "workflow": "single-image-box-review",
+  "annotationSchema": "smear-box-review/v2"
+}

@@ -1,0 +1,142 @@
+import {validate,exportsFor,upgrade} from './model.mjs';
+import {digest} from './storage.mjs';
+
+// 1. Match the selected photo by bytes; retain one field and all provenance.
+export async function importAnnotations(files,current,sha){
+  const json=files.filter(f=>f.name.toLowerCase().endsWith('.json'));
+  if(json.length){
+    if(files.length!==1)throw Error('Selecciona un JSON o varios ROI, sin mezclarlos');
+    const source=upgrade(JSON.parse(await json[0].text()));
+    const matches=source.images.filter(f=>f.sourceSha256===sha);
+    if(matches.length!==1)throw Error('El JSON no identifica de forma única esta fotografía');
+    const f=structuredClone(matches[0]),photo=current.images[0];
+    if(f.width!==photo.width||f.height!==photo.height)throw Error('Dimensiones incompatibles');
+    f.file=photo.file;
+    return validate({...structuredClone(source),images:[f],parentAnnotation:{name:json[0].name,sha256:await digest(new Uint8Array(await json[0].arrayBuffer()))}});
+  }
+
+  // Standalone ImageJ rectangles carry no reliable image identity or approval.
+  const next=structuredClone(current),f=next.images[0];
+  f.cells=[];f.coverageReviewed=false;f.processingComplete=false;
+  for(const file of files){
+    const raw=await file.arrayBuffer(),v=new DataView(raw);
+    if(raw.byteLength<64||v.getUint32(0)!==0x496f7574||v.getUint8(6)!==1)throw Error('Solo ROI rectangulares ImageJ: '+file.name);
+    let box=[v.getUint16(10),v.getUint16(8),v.getUint16(14),v.getUint16(12)];
+    if(v.getUint16(50)&128){const x=v.getFloat32(18),y=v.getFloat32(22);box=[x,y,x+v.getFloat32(26),y+v.getFloat32(30)];}
+    f.cells.push({id:'ROI_'+String(f.cells.length+1).padStart(4,'0'),box,cls:null,classConfirmed:false,boxReviewed:false,nucleusVisibility:'unassessed',autoSuppressed:false,doubtful:false,doubtNote:'',deleted:false,source:{method:'ImageJ rectangle import; image association supplied by user',name:file.name,sha256:await digest(new Uint8Array(raw))}});
+  }
+  return validate(next);
+}
+
+// 2. Give every save a unique identity without altering review decisions.
+export function makeRevision(project){
+  const next=validate(structuredClone(project));
+  next.savedAt=new Date().toISOString();next.revisionId=crypto.randomUUID();
+  const stem=next.images[0].id.replace(/[^\w-]/g,'_');
+  return {name:stem+'_revision_'+next.savedAt.replace(/[:.]/g,'-')+'_'+next.revisionId+'.json',project:next};
+}
+
+// 3. Create a fresh export directory, never acquire a source file for writing.
+export async function exportNewFolder(root,revision){
+  const name=revision.name.replace(/\.json$/,'');
+  try{await root.getDirectoryHandle(name);throw Error('El destino ya existe; genera otra revisión');}catch(e){if(e.name!=='NotFoundError')throw e;}
+  const dir=await root.getDirectoryHandle(name,{create:true});
+  const files=exportsFor(revision.project);
+  files.set(revision.name,JSON.stringify(revision.project,null,2));
+  files.set('LEEME.txt','JSON: revisión completa para reabrir con la misma foto. ROI: rectángulos y centros derivados. YOLO/Pendiente no es entrenamiento aprobado. Sin clases no se generan etiquetas YOLO. Guardar no valida nada. Fotografías nunca incluidas ni modificadas.');
+  for(const [path,data] of files){
+    const parts=path.split('/');
+    if(parts.some(p=>!p||p==='..'||p==='.'||/[\\:]/.test(p)))throw Error('Nombre de exportación inseguro');
+    let parent=dir;
+    for(const part of parts.slice(0,-1))parent=await parent.getDirectoryHandle(part,{create:true});
+    const handle=await parent.getFileHandle(parts.at(-1),{create:true}),writer=await handle.createWritable();
+    await writer.write(data);await writer.close();
+    const expected=typeof data==='string'?new TextEncoder().encode(data):data;
+    if(await digest(new Uint8Array(await(await handle.getFile()).arrayBuffer()))!==await digest(expected))throw Error('Verificación de escritura fallida: '+path);
+  }
+  return name;
+}
+
+// 4. Publish one photo into a chosen root, preserving every prior generated file first.
+export async function saveOrganized(root,revision,expectedHash){
+  const {fileHandle,bytes}=await import('./storage.mjs');
+  const id=revision.project.images[0].id;
+  if(root.name===id||['ROI','YOLO','Recuentos','JSON','Revisiones','Automatic','HumanReviewed','VersionPrevia'].includes(root.name))throw Error('Selecciona RevisionWeb, no la carpeta ROI/YOLO ni la subcarpeta de una foto. No se ha escrito nada.');
+  if(!/^[-\w]+$/.test(id))throw Error('Identificador de foto inseguro');
+  const jsonPath=`JSON/HumanReviewed/${id}/Anotaciones.json`,lock=`JSON/HumanReviewed/${id}/GuardadoPendiente.json`;
+  const read=async p=>{try{return await bytes(root,p);}catch(e){if(e.name==='NotFoundError')return null;throw e;}};
+  // Detect accidental selection of another specimen's package.
+  const master=await read('Anotaciones.json');
+  if(master&&!JSON.parse(new TextDecoder().decode(master)).images.some(f=>f.sourceSha256===revision.project.images[0].sourceSha256))throw Error('Esta carpeta corresponde a otra fotografía o individuo. Elige otro destino.');
+  if(await read(lock))throw Error('Hay un guardado incompleto para esta foto; conserva los archivos y el JSON de rescate.');
+  const current=await read(jsonPath),currentHash=current?await digest(current):null;
+  if(expectedHash!==undefined&&expectedHash!==currentHash)throw Error('Otra sesión cambió esta revisión; no se ha escrito nada.');
+  if(expectedHash===undefined&&current){
+    const disk=JSON.parse(new TextDecoder().decode(current));
+    if(revision.project.parentAnnotation?.sha256!==currentHash&&revision.project.revisionId!==disk.revisionId)throw Error('Ya existe una revisión guardada de esta foto. Carga JSON/'+id+'/Anotaciones.json antes de actualizarla. Tu trabajo actual puede descargarse como JSON de rescate.');
+  }
+  const write=async(p,data)=>{
+    // Only annotation/export trees may be written; photo bytes are never a save target.
+    if((!/^VersionPrevia\//.test(p)&&! /^(ROI|YOLO|Recuentos|JSON)\/HumanReviewed\//.test(p))||/\.(jpe?g|png|tiff?|webp)$/i.test(p))throw Error('Destino no autorizado');
+    const payload=typeof data==='string'?new TextEncoder().encode(data):data;
+    for(let attempt=0;attempt<3;attempt++){
+      let writer;
+      try{writer=await(await fileHandle(root,p,true)).createWritable();await writer.write(payload);await writer.close();if(await digest(await bytes(root,p))!==await digest(payload))throw Error('Verificación fallida: '+p);return;}
+      catch(e){if(writer)try{await writer.abort();}catch{}if(attempt===2||!['InvalidStateError','NotReadableError'].includes(e.name))throw e;}
+    }
+  };
+  // Human saves reference the immutable automatic baseline; no Automatic path is a write target.
+  const automaticPath=`JSON/Automatic/${id}/Anotaciones.json`,automatic=await read(automaticPath);
+  revision.project.annotationStage='HumanReviewed';
+  if(current){const disk=JSON.parse(new TextDecoder().decode(current));if(disk.automaticDraft)revision.project.automaticDraft=disk.automaticDraft;}
+  if(!revision.project.automaticDraft&&automatic){
+    const baseline=JSON.parse(new TextDecoder().decode(automatic));
+    if(baseline.images[0].sourceSha256!==revision.project.images[0].sourceSha256)throw Error('El borrador automático pertenece a otra foto');
+    revision.project.automaticDraft={path:automaticPath,sha256:await digest(automatic),revisionId:baseline.revisionId||null};
+  }
+  const previous=new Map();
+  const collect=async(dir,prefix)=>{for await(const [name,item]of dir.entries()){if(item.kind==='directory')await collect(item,prefix+name+'/');else previous.set(prefix+name,new Uint8Array(await(await item.getFile()).arrayBuffer()));}};
+  for(const tree of ['ROI','YOLO','Recuentos','JSON'])try{await collect(await(await(await root.getDirectoryHandle(tree)).getDirectoryHandle('HumanReviewed')).getDirectoryHandle(id),tree+'/HumanReviewed/'+id+'/');}catch(e){if(e.name!=='NotFoundError')throw e;}
+  // Use short flat backup names to avoid deeply nested cloud paths; the manifest retains original paths.
+  if([...previous.keys()].some(p=>/\.(jpe?g|png|tiff?|webp)$/i.test(p)))throw Error('Hay fotografías dentro de las carpetas de exportación. No se ha modificado nada.');
+  const version=revision.project.savedAt.replace(/[-:.]/g,'').slice(0,15)+'_'+revision.project.revisionId.slice(0,6);
+  const backup=`VersionPrevia/${id}/${version}/`,backupFiles=[];
+  for(const [p,data]of previous){
+    const storedAs=p===jsonPath?'Anotaciones.json':'f'+String(backupFiles.length).padStart(5,'0')+'.bin';
+    await write(backup+storedAs,data);backupFiles.push({path:p,storedAs,sha256:await digest(data)});
+  }
+  if(previous.size)await write(backup+'manifest.json',JSON.stringify({files:backupFiles},null,2));
+  // Recheck the revision after preparing the backup, before changing current exports.
+  const latest=await read(jsonPath);
+  if((latest?await digest(latest):null)!==currentHash)throw Error('La revisión cambió durante el guardado; no se ha sustituido nada.');
+  await write(lock,JSON.stringify({backup,startedAt:new Date().toISOString()}));
+  for(const tree of ['ROI','YOLO','Recuentos'])try{await(await(await root.getDirectoryHandle(tree)).getDirectoryHandle('HumanReviewed')).removeEntry(id,{recursive:true});}catch(e){if(e.name!=='NotFoundError')throw e;}
+  const files=exportsFor(revision.project);
+  for(const [p,data]of files){
+    let target;
+    if(p.startsWith('ROI/'))target=`ROI/HumanReviewed/${id}/`+p.slice(4).replace(id+'_','');
+    else if(p.startsWith('YOLO/'))target=`YOLO/HumanReviewed/${id}/`+p.slice(5);
+    else target=`Recuentos/HumanReviewed/${id}/`+p.slice(10);
+    await write(target,data);
+  }
+  const json=JSON.stringify(revision.project,null,2);await write(jsonPath,json);
+  await write(`JSON/HumanReviewed/${id}/manifest.json`,JSON.stringify({revisionId:revision.project.revisionId,jsonPath,previous:previous.size?backup:null,photoSha256:revision.project.images[0].sourceSha256},null,2));
+  await(await(await(await root.getDirectoryHandle('JSON')).getDirectoryHandle('HumanReviewed')).getDirectoryHandle(id)).removeEntry('GuardadoPendiente.json');
+  return {project:revision.project,sha256:await digest(new TextEncoder().encode(json)),jsonPath,backup:previous.size?backup:null};
+}
+
+// 5. Continue the human revision when present; otherwise start from the preserved automatic draft.
+export async function preferredRevision(root,current,sha){
+  const {bytes}=await import('./storage.mjs');
+  const id=current.images[0].id;
+  if(!/^[-\w]+$/.test(id))throw Error('Identificador inseguro');
+  for(const branch of ['HumanReviewed','Automatic']){
+    const file=`JSON/${branch}/${id}/Anotaciones.json`;
+    try{
+      const raw=await bytes(root,file);
+      const project=await importAnnotations([new File([raw],'Anotaciones.json')],current,sha);
+      return {project,branch,path:file};
+    }catch(e){if(e.name!=='NotFoundError')throw e;}
+  }
+  throw Error('No hay revisión humana ni borrador automático para esta foto en el destino elegido.');
+}

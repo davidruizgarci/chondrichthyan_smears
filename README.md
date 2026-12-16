@@ -1,17 +1,18 @@
 # Chondrichthyan smears
 
-Revisión y análisis de recuentos RBC/WBC en frotis de condrictios y comparación con recuentos en fresco.
+Revisión y análisis de recuentos celulares en frotis de condrictios y comparación con recuentos en fresco.
 
 ## Editor web
 
-Editor publicado y carga comprobada el 11 de diciembre de 2026:
-https://davidruizgarci.github.io/chondrichthyan_smears/editor/
+[**Abrir Smear Review**](https://davidruizgarci.github.io/chondrichthyan_smears/editor/) — versión 2026-12-16.
 
-La web permite abrir una carpeta local, revisar puntos, cajas y contornos y guardar una carpeta nueva sin ZIP. Usar Chrome o Edge de escritorio. Las imágenes y anotaciones de investigación se comparten por OneDrive, fuera del sitio público. El guardado no sobrescribe las fuentes ni sincroniza cambios entre revisores.
+Abre una foto local y su JSON, o selecciona RevisionWeb y continúa la revisión del destino. La aplicación prefiere HumanReviewed cuando existe y, en su defecto, Automatic. Usa Chrome o Edge de escritorio para guardar en carpetas.
 
-El piloto de importación preparado es SPD_51_78. Puede abrir una revisión exportada con project.json e images/, o su contexto con Contexto/Imagenes y Derivados/anotaciones.json. Otras especies e individuos requieren preparar datos compatibles, aunque sus ROI ya estén archivados.
+Permite ajustar y eliminar rectángulos, añadir células omitidas, asignar RBC, granulocito, linfocito, trombocito u otros y señalar dudas. Excluir por núcleo cortado retira la caja del recuento conservando el motivo. Los recuentos son provisionales mientras la revisión esté incompleta.
 
-Los borradores Cellpose quedan separados de los contornos humanos y pendientes de revisión. La corrección del redibujado rosa pasó pruebas técnicas, pero la comprobación visual en la sesión de David continúa pendiente. La web no ejecuta YOLO, SAM2 o Cellpose y no es todavía un contador automático validado.
+Guardar escribe exclusivamente en JSON/ROI/YOLO/Recuentos/HumanReviewed/<foto>, conserva el estado anterior en VersionPrevia y registra la procedencia automática. Automatic y las fotografías no se modifican. El JSON permite reabrir el trabajo; los conjuntos ROI ImageJ se exportan como ZIP por categoría. Las etiquetas YOLO pendientes no son datos aprobados para entrenar. Un guardado no valida clases, cajas ni cobertura.
+
+Los datos se procesan en el navegador y se guardan en la carpeta local autorizada. No se suben a GitHub ni se sincronizan entre revisores. Al pasar de localhost al sitio oficial hay que autorizar el destino de nuevo. La web no ejecuta Cellpose, YOLO o SAM2; las propuestas se generan por scripts locales. Para rescatar una edición abierta existe una descarga JSON independiente.
 
 ## Estructura del repositorio
 
