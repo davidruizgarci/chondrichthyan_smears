@@ -1,8 +1,11 @@
 {
-  "version": "2026-12-16",
-  "build": "destination-root-v1",
+  "version": "2026-12-17",
+  "build": "sticky-review-destination-v2",
   "roiSetImport": true,
   "cellTypeFilters": true,
+  "stickyClassMode": true,
+  "gridOverlay": true,
+  "imageReviewStatus": true,
   "separateExports": true,
   "structuredCounts": true,
   "workflow": "single-image-box-review",

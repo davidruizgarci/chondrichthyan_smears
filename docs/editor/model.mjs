@@ -1,4 +1,4 @@
-import {encodeRectangleROI,csv} from './imagej-codec.mjs';
+import {encodeRectangleROI,csv} from './imagej-codec.mjs?v=sticky-review-destination-v2';
 
 
 // 1. Version the taxonomy so historical WBC never become granulocytes implicitly.
@@ -14,7 +14,7 @@ export function upgrade(data){
       if(c.cls===1){c.legacyClassification={cls:1,classConfirmed:c.classConfirmed,classReviewer:c.classReviewer};c.legacyClass='WBC';c.cls=null;c.classConfirmed=false;f.coverageReviewed=false;}
     }
   }
-  for(const f of next.images)for(const c of f.cells){c.nucleusVisibility??='unassessed';c.autoSuppressed??=false;}
+  for(const f of next.images){f.reviewStatus??='pending';f.reviewStatusBy??='';f.reviewStatusAt??=null;f.reviewStatusHistory??=[];for(const c of f.cells){c.nucleusVisibility??='unassessed';c.autoSuppressed??=false;}}
   // Preserve explicit prior exclusions while adopting active-by-default count inclusion.
   for(const f of next.images)for(const c of f.cells){
     if(c.nucleusVisibility==='incomplete'&&!c.deleted){c.deleted=true;c.deletionReason='cut_nucleus';c.deletedBy=c.nucleusReviewer||'';c.inclusionMigration='explicit prior nucleus exclusion';f.coverageReviewed=false;}
@@ -28,6 +28,7 @@ export function validate(project){
   const fields=new Set();
   for(const f of project.images){
     if(fields.has(f.id))throw Error('Imagen duplicada');fields.add(f.id);
+    if(!['pending','final'].includes(f.reviewStatus??'pending')||typeof (f.reviewStatusBy??'')!=='string'||(f.reviewStatusAt!==undefined&&f.reviewStatusAt!==null&&typeof f.reviewStatusAt!=='string')||!Array.isArray(f.reviewStatusHistory??[]))throw Error('Estado de revisión de imagen incompatible');
     const ids=new Set();
     for(const c of f.cells){
       if(ids.has(c.id))throw Error('Identidad de célula duplicada');ids.add(c.id);
@@ -42,8 +43,7 @@ export function validate(project){
 // 2. Classification, uncertainty, geometry and field coverage remain separate decisions.
 export function assignClass(cell,cls,reviewer){
   if(![null,0,1,2,3,4].includes(cls))throw Error('Tipo celular incompatible');
-  cell.cls=cls;cell.classConfirmed=cls!==null;cell.classReviewer=reviewer.trim();cell.updatedAt=new Date().toISOString();
-}
+  cell.cls=cls;cell.classConfirmed=cls!==null;cell.classReviewer=typeof reviewer==='string'?reviewer.trim():'';cell.updatedAt=new Date().toISOString();}
 export function changeBox(cell,box){cell.box=[...box];cell.boxReviewed=false;cell.nucleusVisibility='unassessed';cell.updatedAt=new Date().toISOString();}
 export function eligible(field){
   const cells=field.cells.filter(c=>!c.deleted&&!c.autoSuppressed);
@@ -80,10 +80,10 @@ export function exportsFor(project,options={}){
     files.set(`ROI/${f.id}_TODAS.zip`,roiZip([...all,['smear-review.json',metadata]]));
     if(labels.length)files.set(`YOLO/${eligible(f)?'Revisado':'Pendiente_NO_ENTRENAR'}/${f.id}.txt`,labels.join('\n')+'\n');
     files.set(`Recuentos/${f.id}_excluded_pending.json`,JSON.stringify(f.cells.filter(c=>c.deleted||c.autoSuppressed||c.nucleusVisibility==='incomplete'),null,2));
-    fields.push({specimen:project.specimen,image_id:f.id,...stats,ratio_provisional:!eligible(f),coverage_reviewed:f.coverageReviewed,yolo_eligible:eligible(f)});
+    fields.push({specimen:project.specimen,image_id:f.id,...stats,ratio_provisional:!eligible(f),coverage_reviewed:f.coverageReviewed,yolo_eligible:eligible(f),review_status:f.reviewStatus??'pending',review_status_by:f.reviewStatusBy||'',review_status_at:f.reviewStatusAt||''});
   }
   files.set('Recuentos/cells.csv',csv(rows,['specimen','reviewer','image_id','cell_id','class','legacy_class','doubtful','doubt_note','doubt_reviewer','x1','y1','x2','y2','box_reviewed','class_confirmed','nucleus_visibility']));
-  files.set('Recuentos/fields.csv',csv(fields,['specimen','image_id',...CLASSES,'unknown','doubtful','excludedNucleus','suppressed','ratio','ratio_provisional','coverage_reviewed','yolo_eligible']));
+  files.set('Recuentos/fields.csv',csv(fields,['specimen','image_id',...CLASSES,'unknown','doubtful','excludedNucleus','suppressed','ratio','ratio_provisional','coverage_reviewed','yolo_eligible','review_status','review_status_by','review_status_at']));
   return files;
 }
 

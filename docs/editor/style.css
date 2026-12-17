@@ -13,3 +13,5 @@ aside{overflow:visible;min-height:100%}
 #canvasWrap{flex:none;height:82vh;height:82dvh;min-height:560px;max-height:1400px}
 footer{gap:12px;flex-wrap:wrap}
 @media(max-width:1050px){#canvasWrap{height:80vh;height:80dvh;min-height:500px}}
+/* Sticky classification, grid progress marks, and image review tabs. */
+.inspector-tabs{display:flex;gap:6px;position:sticky;top:0;padding:4px 0 10px;background:white;z-index:2;border-bottom:1px solid #dce5e9;margin-bottom:12px}.inspector-tabs button{flex:1;padding:8px}.inspector-tabs button[aria-selected="true"]{background:#214f62;color:white}#cellPanel[hidden],#imagePanel[hidden]{display:none}#imageReviewStatus{width:100%;padding:8px;font:inherit}.grid-toggle{display:flex;align-items:center;gap:5px;font-size:12px;color:#405d68}.grid-toggle input{margin:0}#activeClass{padding:9px;border-radius:6px;background:#eef5f7;color:#235668;font-weight:600}.classes button[aria-pressed="true"]{background:#214f62;color:white;outline:2px solid #8cc7d6}.inspector{min-width:0}
