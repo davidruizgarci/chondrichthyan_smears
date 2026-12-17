@@ -1,6 +1,6 @@
 {
   "version": "2026-12-16",
-  "build": "simple-removal-v1",
+  "build": "destination-root-v1",
   "roiSetImport": true,
   "cellTypeFilters": true,
   "separateExports": true,
@@ -15,5 +15,6 @@
   "reclassifyAnytime": true,
   "restoreCutNucleus": true,
   "ctrlClickDelete": true,
-  "noCutExclusionButton": true
+  "noCutExclusionButton": true,
+  "awaitRememberedDestination": true
 }

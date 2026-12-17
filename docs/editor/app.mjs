@@ -1,6 +1,6 @@
-import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=simple-removal-1';
+import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=destination-root-1';
 import {digest} from './storage.mjs';
-import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=simple-removal-1';
+import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=destination-root-1';
 
 // 1. Keep browser edits separate from immutable photographs and proposals.
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
@@ -222,6 +222,8 @@ const dbReady=new Promise(resolve=>{
 function showDestination(){$('destination').textContent=destination?'Destino: '+destination.name+' / HumanReviewed: JSON, ROI, YOLO y recuentos por foto':'Destino sin seleccionar: elige RevisionWeb la primera vez';}
 async function chooseDestination(){
   if(typeof showDirectoryPicker!=='function')throw Error('Para guardar en carpetas usa Chrome o Edge de escritorio. Puedes descargar un JSON de rescate.');
+  // Recover the authorised root before constructing the native picker's start location.
+  await dbReady;
   const options={mode:'readwrite',id:'smear-review-save'};
   if(destination)options.startIn=destination;
   let chosen;
@@ -237,6 +239,8 @@ async function saveAll(mode='all'){
   if(!project||busy)return;
   try{
     requireReviewer();
+    // A quick first save must not race the persisted directory-handle lookup.
+    await dbReady;
     let root=destination;
     if(root&&(root.name===field()?.id||['ROI','YOLO','Recuentos','Revisiones','JSON','Automatic','HumanReviewed','VersionPrevia'].includes(root.name))){destination=null;root=null;showDestination();}
     if(!root)root=await chooseDestination();
