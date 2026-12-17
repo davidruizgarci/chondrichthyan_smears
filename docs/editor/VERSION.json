@@ -1,6 +1,6 @@
 {
   "version": "2026-12-16",
-  "build": "editable-recovery-v1",
+  "build": "simple-removal-v1",
   "roiSetImport": true,
   "cellTypeFilters": true,
   "separateExports": true,
@@ -14,5 +14,6 @@
   "singleLabelledROISet": true,
   "reclassifyAnytime": true,
   "restoreCutNucleus": true,
-  "ctrlClickDelete": true
+  "ctrlClickDelete": true,
+  "noCutExclusionButton": true
 }

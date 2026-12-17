@@ -1,6 +1,6 @@
-import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=editable-recovery-1';
+import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=simple-removal-1';
 import {digest} from './storage.mjs';
-import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=editable-recovery-1';
+import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=simple-removal-1';
 
 // 1. Keep browser edits separate from immutable photographs and proposals.
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
@@ -38,7 +38,7 @@ function refresh(){
   $('coverage').checked=f.coverageReviewed===true;
   $('eligibility').textContent=eligible(f)?'Campo listo para exportación YOLO revisada':'Etiquetas pendientes: revisar clases, cajas y cobertura';
   $('selection').textContent=c?c.id+' · '+label(c):'Selecciona un rectángulo';
-  for(const id of ['rbc','wbc','lymph','thrombo','other','clearClass','remove','deleteBox','excludeCut','boxReviewed','doubtful','doubtNote'])$(id).disabled=!c||readOnly;
+  for(const id of ['rbc','wbc','lymph','thrombo','other','clearClass','remove','deleteBox','boxReviewed','doubtful','doubtNote'])$(id).disabled=!c||readOnly;
   $('rbc').classList.toggle('active',c?.cls===0);$('wbc').classList.toggle('active',c?.cls===1);
   const nuclearText={suspected_cut:'Posible núcleo cortado: comprobar',likely_inside:'Núcleo posiblemente interior: comprobar',uncertain:'Resultado nuclear ambiguo: comprobar'};
   $('nucleusHint').textContent=c?.nucleusVisibility==='complete'?'Núcleo completo según revisión humana; incluido en el recuento si la caja está activa.':c?.deleted&&c.deletionReason==='cut_nucleus'?'Retirada por núcleo cortado. Puedes recuperarla con «Núcleo completo · volver a contar».':c?.nuclearSuggestion?'Sugerencia experimental: '+nuclearText[c.nuclearSuggestion.prediction]+'. No confirma ni excluye la célula.':'';
@@ -183,7 +183,6 @@ $('showCutExcluded').onchange=refresh;
 $('restoreNucleus').onclick=()=>{if(cell())change(()=>restoreNucleus(cell(),field(),$('reviewer').value));};
 $('onlyPeripheral').onchange=refresh;
 $('onlyNuclearCut').onchange=refresh;
-$('excludeCut').onclick=()=>{if(cell())change(()=>{removeDetection(cell(),field(),'cut_nucleus',$('reviewer').value);selected=null;});};
 $('restoreSuppressed').onclick=()=>{if(cell()?.autoSuppressed)change(()=>{cell().autoSuppressed=false;cell().suppressionRestoredBy=$('reviewer').value.trim();field().coverageReviewed=false;});};
 $('nextDoubtful').onclick=()=>{const cells=field()?.cells.filter(c=>visible(c)&&c.doubtful)||[];if(!cells.length){status('No hay cajas dudosas con estos filtros.');return;}const at=cells.findIndex(c=>c.id===selected);select(cells[(at+1)%cells.length].id,true);};
 // Retire false detections immediately while keeping provenance in saved JSON.
