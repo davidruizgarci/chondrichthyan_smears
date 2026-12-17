@@ -1,6 +1,6 @@
 # -----------------------------------------------------------------------------
 
-# Title: 1_checkHematocrit
+# Title: 1_checkHematocrit (ok)
 
 # Check hematocrit means to select smears with similar hematocrit level
 #--------------------------------------------------------------------------------
