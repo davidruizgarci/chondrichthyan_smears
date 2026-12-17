@@ -41,7 +41,7 @@ export function validate(project){
 
 // 2. Classification, uncertainty, geometry and field coverage remain separate decisions.
 export function assignClass(cell,cls,reviewer){
-  if(![null,0,1,2,3,4].includes(cls)||!reviewer.trim())throw Error('Indica el revisor');
+  if(![null,0,1,2,3,4].includes(cls))throw Error('Tipo celular incompatible');
   cell.cls=cls;cell.classConfirmed=cls!==null;cell.classReviewer=reviewer.trim();cell.updatedAt=new Date().toISOString();
 }
 export function changeBox(cell,box){cell.box=[...box];cell.boxReviewed=false;cell.nucleusVisibility='unassessed';cell.updatedAt=new Date().toISOString();}
@@ -112,14 +112,26 @@ export function removeDetection(cell,field,reason,reviewer){
   field.coverageReviewed=false;
 }
 
+// 4.1. Restore only explicit nuclear exclusions, retaining their previous decision.
+export function restoreNucleus(cell,field,reviewer){
+  if(cell.deleted&&cell.deletionReason!=='cut_nucleus')throw Error('Esta detección fue retirada por otro motivo');
+  cell.nucleusHistory??=[];
+  cell.nucleusHistory.push({visibility:cell.nucleusVisibility,deletionReason:cell.deletionReason,deleted:cell.deleted,deletedAt:cell.deletedAt,deletedBy:cell.deletedBy,reviewer:reviewer.trim(),restoredAt:new Date().toISOString()});
+
+  // Keep the class and geometry; restoring a nucleus does not approve the box or field.
+  cell.deleted=false;delete cell.deletionReason;delete cell.deletedAt;delete cell.deletedBy;
+  cell.nucleusVisibility='complete';cell.nucleusReviewer=reviewer.trim();cell.updatedAt=new Date().toISOString();
+  field.coverageReviewed=false;
+}
+
 // 5. Display filters never alter annotation data or full-image counts/exports.
 export function matchesFilters(cell,filters={}){
-  if(cell.deleted)return false;
+  if(cell.deleted&&!(filters.showCutExcluded&&cell.deletionReason==='cut_nucleus'))return false;
   const category=filters.category??'all';
   if(category!=='all'&&!(category==='unknown'&&cell.cls===null)&&category!==cell.cls)return false;
   if(filters.onlyUnknown&&cell.cls!==null)return false;
   if(filters.onlyDoubtful&&!cell.doubtful)return false;
-  if(filters.onlyNuclearCut&&cell.nuclearSuggestion?.prediction!=='suspected_cut')return false;
+  if(filters.onlyNuclearCut&&!(cell.nucleusVisibility==='incomplete'||cell.deletionReason==='cut_nucleus'||(cell.nuclearSuggestion?.prediction==='suspected_cut'&&cell.nucleusVisibility!=='complete')))return false;
   if(filters.onlyPeripheral&&!cell.peripheralReview)return false;
   if(cell.autoSuppressed&&!filters.showSuppressed)return false;
   return true;

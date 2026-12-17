@@ -1,6 +1,6 @@
 {
   "version": "2026-12-16",
-  "build": "single-labelled-roi-set-v1",
+  "build": "editable-recovery-v1",
   "roiSetImport": true,
   "cellTypeFilters": true,
   "separateExports": true,
@@ -11,5 +11,8 @@
   "enlargedViewer": true,
   "plainWheelScroll": true,
   "ctrlWheelZoom": true,
-  "singleLabelledROISet": true
+  "singleLabelledROISet": true,
+  "reclassifyAnytime": true,
+  "restoreCutNucleus": true,
+  "ctrlClickDelete": true
 }

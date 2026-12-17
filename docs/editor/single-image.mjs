@@ -1,4 +1,4 @@
-import {validate,exportsFor,upgrade,zipFiles} from './model.mjs?v=unified-roi-1';
+import {validate,exportsFor,upgrade,zipFiles} from './model.mjs?v=editable-recovery-1';
 import {digest} from './storage.mjs';
 
 // 1. Match the selected photo by bytes; retain one field and all provenance.

@@ -1,6 +1,6 @@
-import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,matchesFilters} from './model.mjs?v=unified-roi-1';
+import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=editable-recovery-1';
 import {digest} from './storage.mjs';
-import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=unified-roi-1';
+import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=editable-recovery-1';
 
 // 1. Keep browser edits separate from immutable photographs and proposals.
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
@@ -8,9 +8,9 @@ let project,folder,baseHash,index=0,selected=null,image=null,dirty=false,mode='s
 const view={scale:1,x:0,y:0};
 let classFilter='all';
 const classFilters=[['classAll','all'],['classRBC',0],['classGranulocyte',1],['classLymphocyte',2],['classThrombocyte',3],['classOther',4],['classUnknown','unknown']];
-const visible=c=>matchesFilters(c,{category:classFilter,onlyUnknown:$('onlyUnknown').checked,onlyDoubtful:$('onlyDoubtful').checked,onlyNuclearCut:$('onlyNuclearCut').checked,onlyPeripheral:$('onlyPeripheral').checked,showSuppressed:$('showSuppressed').checked});
+const visible=c=>matchesFilters(c,{category:classFilter,onlyUnknown:$('onlyUnknown').checked,onlyDoubtful:$('onlyDoubtful').checked,onlyNuclearCut:$('onlyNuclearCut').checked,onlyPeripheral:$('onlyPeripheral').checked,showSuppressed:$('showSuppressed').checked,showCutExcluded:$('showCutExcluded').checked});
 
-const field=()=>project?.images[index],cell=()=>field()?.cells.find(c=>c.id===selected&&!c.deleted);
+const field=()=>project?.images[index],cell=()=>field()?.cells.find(c=>c.id===selected&&(!c.deleted||c.deletionReason==='cut_nucleus'));
 const clone=v=>structuredClone(v),clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
 const formatState=new Set();
@@ -41,15 +41,16 @@ function refresh(){
   for(const id of ['rbc','wbc','lymph','thrombo','other','clearClass','remove','deleteBox','excludeCut','boxReviewed','doubtful','doubtNote'])$(id).disabled=!c||readOnly;
   $('rbc').classList.toggle('active',c?.cls===0);$('wbc').classList.toggle('active',c?.cls===1);
   const nuclearText={suspected_cut:'Posible núcleo cortado: comprobar',likely_inside:'Núcleo posiblemente interior: comprobar',uncertain:'Resultado nuclear ambiguo: comprobar'};
-  $('nucleusHint').textContent=c?.nuclearSuggestion?'Sugerencia experimental: '+nuclearText[c.nuclearSuggestion.prediction]+'. No confirma ni excluye la célula.':'';
-  $('restoreSuppressed').disabled=!c?.autoSuppressed;
+  $('nucleusHint').textContent=c?.nucleusVisibility==='complete'?'Núcleo completo según revisión humana; incluido en el recuento si la caja está activa.':c?.deleted&&c.deletionReason==='cut_nucleus'?'Retirada por núcleo cortado. Puedes recuperarla con «Núcleo completo · volver a contar».':c?.nuclearSuggestion?'Sugerencia experimental: '+nuclearText[c.nuclearSuggestion.prediction]+'. No confirma ni excluye la célula.':'';
+  $('restoreSuppressed').disabled=!c?.autoSuppressed||readOnly;
+  $('restoreNucleus').disabled=!c||readOnly||(c.deleted&&c.deletionReason!=='cut_nucleus');
   $('doubtful').checked=c?.doubtful===true;
   $('doubtNote').value=c?.doubtNote||'';
   ['rbc','wbc','lymph','thrombo','other'].forEach((id,i)=>$(id).classList.toggle('active',c?.cls===i));
   $('boxReviewed').checked=c?.boxReviewed===true;
   $('origin').textContent=c?(c.source?'Propuesta conservada: '+c.source.method:'Caja añadida manualmente'):'';
   $('cellList').replaceChildren();
-  for(const c of f.cells.filter(c=>!c.deleted&&visible(c))){const b=document.createElement('button');b.textContent=c.id+' · '+label(c)+(c.autoSuppressed?' · DUPLICADO APARTADO':'')+(c.nuclearSuggestion?.prediction==='suspected_cut'?' · POSIBLE NÚCLEO CORTADO':'')+(c.peripheralReview?' · BORDE: comprobar núcleo':'')+(c.doubtful?' · ⚠ DUDOSA':'')+(c.boxReviewed?' · caja revisada':'');b.className=c.id===selected?'active':'';b.onclick=()=>select(c.id,true);$('cellList').append(b);}
+  for(const c of f.cells.filter(visible)){const b=document.createElement('button');b.textContent=c.id+' · '+label(c)+(c.autoSuppressed?' · DUPLICADO APARTADO':'')+(c.deleted?' · RETIRADA: NÚCLEO CORTADO':c.nuclearSuggestion?.prediction==='suspected_cut'&&c.nucleusVisibility!=='complete'?' · POSIBLE NÚCLEO CORTADO':'')+(c.peripheralReview?' · BORDE: comprobar núcleo':'')+(c.doubtful?' · ⚠ DUDOSA':'')+(c.boxReviewed?' · caja revisada':'');b.className=c.id===selected?'active':'';b.onclick=()=>select(c.id,true);$('cellList').append(b);}
   draw();
 }
 
@@ -133,12 +134,20 @@ function draw(){
 const pointer=e=>{const r=canvas.getBoundingClientRect();return [(e.clientX-r.left-view.x)/view.scale,(e.clientY-r.top-view.y)/view.scale];};
 canvas.onpointerdown=e=>{
   if(!image||busy)return;const q=pointer(e);canvas.setPointerCapture(e.pointerId);
+  // Ctrl-click retires the smallest visible hit, independently of the current editing tool.
+  if(e.ctrlKey&&e.button===0){
+    e.preventDefault();
+    if(readOnly)return;
+    const hits=field().cells.filter(c=>!c.deleted&&visible(c)&&q[0]>=c.box[0]&&q[0]<=c.box[2]&&q[1]>=c.box[1]&&q[1]<=c.box[3]).sort((a,b)=>(a.box[2]-a.box[0])*(a.box[3]-a.box[1])-(b.box[2]-b.box[0])*(b.box[3]-b.box[1]));
+    if(hits.length)change(()=>{removeDetection(hits[0],field(),'false_detection',$('reviewer').value);selected=null;});
+    return;
+  }
   if(mode==='pan'||e.button===1){gesture={kind:'pan',start:[e.clientX,e.clientY],initial:[view.x,view.y]};return;}
   if(e.button!==0)return;
   if(mode==='add'&&!readOnly){gesture={kind:'add',start:q,current:q};return;}
   const current=cell();
   if(current&&!readOnly){const [x,y,xx,yy]=current.box;const corners=[[x,y],[xx,y],[xx,yy],[x,yy]],at=corners.findIndex(p=>Math.hypot(p[0]-q[0],p[1]-q[1])<10/view.scale);if(at>=0){gesture={kind:'resize',corner:at,initial:[...current.box],start:q};return;}}
-  const hits=field().cells.filter(c=>!c.deleted&&visible(c)&&q[0]>=c.box[0]&&q[0]<=c.box[2]&&q[1]>=c.box[1]&&q[1]<=c.box[3]).sort((a,b)=>(a.box[2]-a.box[0])*(a.box[3]-a.box[1])-(b.box[2]-b.box[0])*(b.box[3]-b.box[1]));
+  const hits=field().cells.filter(c=>visible(c)&&q[0]>=c.box[0]&&q[0]<=c.box[2]&&q[1]>=c.box[1]&&q[1]<=c.box[3]).sort((a,b)=>(a.box[2]-a.box[0])*(a.box[3]-a.box[1])-(b.box[2]-b.box[0])*(b.box[3]-b.box[1]));
   // Alt-click cycles nested detections without moving their geometry.
   const at=hits.findIndex(c=>c.id===selected);
   selected=(e.altKey?hits[(at+1)%hits.length]:hits[0])?.id||null;
@@ -163,13 +172,15 @@ canvas.onwheel=e=>{if(!image||!e.ctrlKey)return;e.preventDefault();const q=point
 canvas.oncontextmenu=e=>e.preventDefault();
 
 // 4. Explicit user actions assign classes, review geometry or retire detections.
-function classify(cls){try{if(!cell()||readOnly)return;requireReviewer();change(()=>assignClass(cell(),cell().cls===cls?null:cls,project.reviewer));}catch(e){status(e.message,true);}}
+function classify(cls){try{if(!cell()||readOnly)return;const target=cell(),next=target.cls===cls?null:cls;project.reviewer=$('reviewer').value.trim();change(()=>{assignClass(target,next,project.reviewer);field().coverageReviewed=false;});status('Tipo actualizado: '+label(target)+(visible(target)?'':'. Queda fuera del filtro actual; usa Todas para verla.'));}catch(e){status(e.message,true);}}
 $('rbc').onclick=()=>classify(0);$('wbc').onclick=()=>classify(1);$('clearClass').onclick=()=>classify(null);
 $('lymph').onclick=()=>classify(2);$('thrombo').onclick=()=>classify(3);$('other').onclick=()=>classify(4);
 $('doubtful').onchange=()=>{try{requireReviewer();change(()=>{cell().doubtful=$('doubtful').checked;cell().doubtReviewer=project.reviewer;});}catch(e){refresh();status(e.message,true);}};
 $('doubtNote').onchange=()=>{try{requireReviewer();change(()=>{cell().doubtNote=$('doubtNote').value;cell().doubtReviewer=project.reviewer;});}catch(e){refresh();status(e.message,true);}};
 $('onlyDoubtful').onchange=refresh;
 $('showSuppressed').onchange=refresh;
+$('showCutExcluded').onchange=refresh;
+$('restoreNucleus').onclick=()=>{if(cell())change(()=>restoreNucleus(cell(),field(),$('reviewer').value));};
 $('onlyPeripheral').onchange=refresh;
 $('onlyNuclearCut').onchange=refresh;
 $('excludeCut').onclick=()=>{if(cell())change(()=>{removeDetection(cell(),field(),'cut_nucleus',$('reviewer').value);selected=null;});};
@@ -181,7 +192,7 @@ $('deleteBox').onclick=()=>$('remove').click();
 $('overlap').onclick=()=>{
   if(!cell())return;
   const b=cell().box,q=[(b[0]+b[2])/2,(b[1]+b[3])/2];
-  const hits=field().cells.filter(c=>!c.deleted&&visible(c)&&q[0]>=c.box[0]&&q[0]<=c.box[2]&&q[1]>=c.box[1]&&q[1]<=c.box[3]);
+  const hits=field().cells.filter(c=>visible(c)&&q[0]>=c.box[0]&&q[0]<=c.box[2]&&q[1]>=c.box[1]&&q[1]<=c.box[3]);
   const at=hits.findIndex(c=>c.id===selected);if(hits.length)select(hits[(at+1)%hits.length].id);
 };
 $('boxReviewed').onchange=()=>{try{requireReviewer();change(()=>{cell().boxReviewed=$('boxReviewed').checked;cell().boxReviewer=project.reviewer;});}catch(e){refresh();status(e.message,true);}};
