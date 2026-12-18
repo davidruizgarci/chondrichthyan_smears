@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-17",
-  "build": "sticky-review-destination-v2",
+  "version": "2026-12-18",
+  "build": "grid-multi-v3",
   "roiSetImport": true,
   "cellTypeFilters": true,
   "stickyClassMode": true,
@@ -19,5 +19,8 @@
   "restoreCutNucleus": true,
   "ctrlClickDelete": true,
   "noCutExclusionButton": true,
-  "awaitRememberedDestination": true
+  "awaitRememberedDestination": true,
+  "tileReview": true,
+  "marqueeSelection": true,
+  "timestampedBackups": true
 }

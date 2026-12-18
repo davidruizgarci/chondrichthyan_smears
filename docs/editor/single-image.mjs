@@ -1,5 +1,6 @@
-import {validate,exportsFor,upgrade,zipFiles} from './model.mjs?v=sticky-review-destination-v2';
+import {validate,exportsFor,upgrade,zipFiles} from './model.mjs?v=grid-multi-v3';
 import {digest} from './storage.mjs';
+import {backupStamp} from './review-grid.mjs?v=grid-multi-v3';
 
 // 1. Match the selected photo by bytes; retain one field and all provenance.
 export async function importAnnotations(files,current,sha){
@@ -115,7 +116,7 @@ export async function saveOrganized(root,revision,expectedHash,mode='all'){
     for(let attempt=0;attempt<3;attempt++){
       let writer;
       try{writer=await(await fileHandle(root,p,true)).createWritable();await writer.write(payload);await writer.close();if(await digest(await bytes(root,p))!==await digest(payload))throw Error('Verificación fallida: '+p);return;}
-      catch(e){if(writer)try{await writer.abort();}catch{}if(attempt===2||!['InvalidStateError','NotReadableError'].includes(e.name))throw e;}
+      catch(e){if(writer)try{await writer.abort();}catch{}if(attempt===2||!['InvalidStateError','NotReadableError','NotFoundError','UnknownError'].includes(e.name))throw e;await new Promise(r=>setTimeout(r,200*(attempt+1)));}
     }
   };
   // Human saves reference the immutable automatic baseline; no Automatic path is a write target.
@@ -129,11 +130,13 @@ export async function saveOrganized(root,revision,expectedHash,mode='all'){
   }
   const previous=new Map();
   const collect=async(dir,prefix)=>{for await(const [name,item]of dir.entries()){if(item.kind==='directory')await collect(item,prefix+name+'/');else previous.set(prefix+name,new Uint8Array(await(await item.getFile()).arrayBuffer()));}};
-  for(const tree of selectedTrees)try{await collect(await(await(await root.getDirectoryHandle(tree)).getDirectoryHandle('HumanReviewed')).getDirectoryHandle(id),tree+'/HumanReviewed/'+id+'/');}catch(e){if(e.name!=='NotFoundError')throw e;}
+  for(const tree of selectedTrees){let d=root;try{for(const part of [tree,'HumanReviewed',id])d=await d.getDirectoryHandle(part);}catch(e){if(e.name==='NotFoundError')continue;throw e;}await collect(d,tree+'/HumanReviewed/'+id+'/');}
   // Use short flat backup names to avoid deeply nested cloud paths; the manifest retains original paths.
   if([...previous.keys()].some(p=>/\.(jpe?g|png|tiff?|webp)$/i.test(p)))throw Error('Hay fotografías dentro de las carpetas de exportación. No se ha modificado nada.');
-  const version=revision.project.savedAt.replace(/[-:.]/g,'').slice(0,15)+'_'+revision.project.revisionId.slice(0,6);
-  const backup=`VersionPrevia/${id}/${version}/`,backupFiles=[];
+  const parent=await(await root.getDirectoryHandle('VersionPrevia',{create:true})).getDirectoryHandle(id,{create:true});
+  const stamp=backupStamp(new Date()),backupFiles=[];let version=stamp;
+  for(let n=2;;n++){try{await parent.getDirectoryHandle(version);version=stamp+'_'+String(n).padStart(2,'0');}catch(e){if(e.name!=='NotFoundError')throw e;break;}}
+  const backup='VersionPrevia/'+id+'/'+version+'/';
   for(const [p,data]of previous){
     const storedAs=p===jsonPath?'Anotaciones.json':'f'+String(backupFiles.length).padStart(5,'0')+'.bin';
     await write(backup+storedAs,data);backupFiles.push({path:p,storedAs,sha256:await digest(data)});
@@ -143,7 +146,7 @@ export async function saveOrganized(root,revision,expectedHash,mode='all'){
   const latest=await read(jsonPath);
   if((latest?await digest(latest):null)!==currentHash)throw Error('La revisión cambió durante el guardado; no se ha sustituido nada.');
   await write(lock,JSON.stringify({backup,startedAt:new Date().toISOString()}));
-  for(const tree of selectedTrees.filter(tree=>tree!=='JSON'))try{await(await(await root.getDirectoryHandle(tree)).getDirectoryHandle('HumanReviewed')).removeEntry(id,{recursive:true});}catch(e){if(e.name!=='NotFoundError')throw e;}
+  const written=new Set([jsonPath,...selectedTrees.map(t=>t+'/HumanReviewed/'+id+'/manifest.json')]);
   const files=exportsFor(revision.project,{sourceHumanJSONHash:currentHash});
   for(const [p,data]of files){
     if(!selectedTrees.includes(p.split('/')[0]))continue;
@@ -151,7 +154,13 @@ export async function saveOrganized(root,revision,expectedHash,mode='all'){
     if(p.startsWith('ROI/'))target=`ROI/HumanReviewed/${id}/`+p.slice(4).replace(id+'_','');
     else if(p.startsWith('YOLO/'))target=`YOLO/HumanReviewed/${id}/`+p.slice(5);
     else target=`Recuentos/HumanReviewed/${id}/`+p.slice(10);
-    await write(target,data);
+    await write(target,data);written.add(target);
+  }
+  // Remove obsolete exports only after the backup and replacements were verified.
+  const generated=p=>p==='ROI/HumanReviewed/'+id+'/TODAS.zip'||p==='YOLO/HumanReviewed/'+id+'/Revisado/'+id+'.txt'||p==='YOLO/HumanReviewed/'+id+'/Pendiente_NO_ENTRENAR/'+id+'.txt'||p==='Recuentos/HumanReviewed/'+id+'/cells.csv'||p==='Recuentos/HumanReviewed/'+id+'/fields.csv'||p==='Recuentos/HumanReviewed/'+id+'/'+id+'_excluded_pending.json';
+  for(const p of previous.keys())if(generated(p)&&!written.has(p)){
+    const parts=p.split('/'),name=parts.pop();let d=root;for(const part of parts)d=await d.getDirectoryHandle(part);
+    try{await d.removeEntry(name);}catch(e){if(e.name!=='NotFoundError')throw e;}
   }
   // Persist the editable review only for JSON/all; other buttons leave it and its hash intact.
   const annotationHash=await digest(new TextEncoder().encode(JSON.stringify({images:revision.project.images,reviewer:revision.project.reviewer})));
@@ -161,7 +170,8 @@ export async function saveOrganized(root,revision,expectedHash,mode='all'){
     resultHash=await digest(new TextEncoder().encode(json));
   }
   for(const tree of selectedTrees)await write(`${tree}/HumanReviewed/${id}/manifest.json`,JSON.stringify({revisionId:revision.project.revisionId,format:tree,annotationHash,jsonPath: savesJSON?jsonPath:null,previous:previous.size?backup:null,photoSha256:revision.project.images[0].sourceSha256},null,2));
-  await(await(await(await root.getDirectoryHandle('JSON')).getDirectoryHandle('HumanReviewed')).getDirectoryHandle(id)).removeEntry('GuardadoPendiente.json');
+  const lockParts=lock.split('/'),lockName=lockParts.pop();
+  for(let attempt=0;;attempt++)try{let d=root;for(const part of lockParts)d=await d.getDirectoryHandle(part);await d.removeEntry(lockName);break;}catch(e){if(attempt===3||!['NotFoundError','InvalidStateError','NotReadableError'].includes(e.name))throw Error('Revisiones escritas; no se pudo retirar el indicador de guardado: '+e.message);await new Promise(r=>setTimeout(r,250*(attempt+1)));}
   return {project:revision.project,sha256:resultHash,jsonPath,savedJSON:savesJSON,formats:selectedTrees,annotationHash,backup:previous.size?backup:null};
 
 }
