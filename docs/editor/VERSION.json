@@ -1,6 +1,6 @@
 {
   "version": "2026-12-18",
-  "build": "photo-picker-v4",
+  "build": "folder-versions-v5",
   "roiSetImport": true,
   "cellTypeFilters": true,
   "stickyClassMode": true,
@@ -23,5 +23,6 @@
   "tileReview": true,
   "marqueeSelection": true,
   "timestampedBackups": true,
-  "photoPickerStart": true
+  "photoPickerStart": true,
+  "folderVersions": true
 }

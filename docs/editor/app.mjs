@@ -1,7 +1,7 @@
-import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=photo-picker-v4';
+import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=folder-versions-v5';
 import {digest} from './storage.mjs';
-import {tiles,intersects,rect,invalidateTiles} from './review-grid.mjs?v=photo-picker-v4';
-import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=photo-picker-v4';
+import {tiles,intersects,rect,invalidateTiles} from './review-grid.mjs?v=folder-versions-v5';
+import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=folder-versions-v5';
 // 1. Keep browser edits separate from immutable photographs and proposals.
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
 let project,folder,baseHash,index=0,selected=null,image=null,dirty=false,mode='select',gesture=null,history=[],busy=false,loadToken=0,files=null,readOnly=false,versions=[],activeSnapshot=null;
@@ -311,7 +311,12 @@ async function saveAll(mode='all'){
     await verifyDestination(root);
     setBusy(true);status('Guardando '+(mode==='all'?'todos los formatos':mode.toUpperCase())+' en sus carpetas…');
     const revision=makeRevision(project),key=project.images[0].id;
-    const result=await saveOrganized(root,revision,savedHashes.get(key),mode);
+    let result;
+    try{result=await saveOrganized(root,revision,savedHashes.get(key),mode);}catch(e){
+      if(e.code!=='REVISION_CONFLICT')throw e;
+      if(!confirm('La revisión en disco cambió desde tu último guardado. ¿Archivar esa versión y sustituirla por la que tienes abierta?')){status('Guardado cancelado. Tu trabajo sigue abierto.',true);return;}
+      result=await saveOrganized(root,revision,undefined,mode);
+    }
     savedHashes.set(key,result.sha256);
     if(result.savedJSON){project=result.project;dirty=false;$('dirty').textContent='JSON revisado guardado';}
     for(const format of result.formats)formatState.add(format);

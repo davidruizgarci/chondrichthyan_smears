@@ -1,6 +1,6 @@
-import {validate,exportsFor,upgrade,zipFiles} from './model.mjs?v=photo-picker-v4';
+import {validate,exportsFor,upgrade,zipFiles} from './model.mjs?v=folder-versions-v5';
 import {digest} from './storage.mjs';
-import {backupStamp} from './review-grid.mjs?v=photo-picker-v4';
+import {backupStamp} from './review-grid.mjs?v=folder-versions-v5';
 
 // 1. Match the selected photo by bytes; retain one field and all provenance.
 export async function importAnnotations(files,current,sha){
@@ -90,92 +90,58 @@ export async function exportNewFolder(root,revision){
 
 // 4. Publish one photo into a chosen root, preserving every prior generated file first.
 export async function saveOrganized(root,revision,expectedHash,mode='all'){
-  const selectedTrees={all:['JSON','ROI','YOLO','Recuentos'],json:['JSON'],roi:['ROI'],yolo:['YOLO']}[mode];
-  if(!selectedTrees)throw Error('Formato de guardado no compatible');
-  const savesJSON=selectedTrees.includes('JSON');
+  const trees={all:['JSON','ROI','YOLO','Recuentos'],json:['JSON'],roi:['ROI'],yolo:['YOLO']}[mode];
+  if(!trees)throw Error('Formato de guardado no compatible');
   const {fileHandle,bytes}=await import('./storage.mjs');
-  const id=revision.project.images[0].id;
-  if(root.name===id||['ROI','YOLO','Recuentos','JSON','Revisiones','Automatic','HumanReviewed','VersionPrevia'].includes(root.name))throw Error('Selecciona RevisionWeb, no la carpeta ROI/YOLO ni la subcarpeta de una foto. No se ha escrito nada.');
-  if(!/^[-\w]+$/.test(id))throw Error('Identificador de foto inseguro');
-  const jsonPath=`JSON/HumanReviewed/${id}/Anotaciones.json`,lock=`JSON/HumanReviewed/${id}/GuardadoPendiente.json`;
+  const id=revision.project.images[0].id,sha=revision.project.images[0].sourceSha256;
+  if(root.name!=='RevisionWeb'||!/^[-\w]+$/.test(id))throw Error('Selecciona RevisionWeb y una foto válida.');
+  const jsonPath='JSON/HumanReviewed/'+id+'/Anotaciones.json',lock='JSON/HumanReviewed/'+id+'/GuardadoPendiente.json';
   const read=async p=>{try{return await bytes(root,p);}catch(e){if(e.name==='NotFoundError')return null;throw e;}};
-  // Detect accidental selection of another specimen's package.
-  const master=await read('Anotaciones.json');
-  if(master&&!JSON.parse(new TextDecoder().decode(master)).images.some(f=>f.sourceSha256===revision.project.images[0].sourceSha256))throw Error('Esta carpeta corresponde a otra fotografía o individuo. Elige otro destino.');
-  if(await read(lock))throw Error('Hay un guardado incompleto para esta foto; conserva los archivos y el JSON de rescate.');
+  if(await read(lock))throw Error('Hay un guardado incompleto para esta foto. Conserva el JSON de rescate y revisa GuardadoPendiente.json antes de continuar.');
   const current=await read(jsonPath),currentHash=current?await digest(current):null;
-  if(expectedHash!==undefined&&expectedHash!==currentHash)throw Error('Otra sesión cambió esta revisión; no se ha escrito nada.');
-  if(expectedHash===undefined&&current){
-    const disk=JSON.parse(new TextDecoder().decode(current));
-    if(revision.project.parentAnnotation?.sha256!==currentHash&&revision.project.revisionId!==disk.revisionId)throw Error('Ya existe una revisión guardada de esta foto. Carga JSON/HumanReviewed/'+id+'/Anotaciones.json antes de actualizarla. Tu trabajo actual puede descargarse como JSON de rescate.');
-  }
+  if(current){const disk=JSON.parse(new TextDecoder().decode(current));if(!disk.images?.some(f=>f.id===id&&f.sourceSha256===sha))throw Error('La revisión existente pertenece a otra foto.');}
+  if(expectedHash!==undefined&&expectedHash!==currentHash)throw Object.assign(Error('Otra sesión cambió la revisión desde el último guardado.'),{code:'REVISION_CONFLICT'});
   const write=async(p,data)=>{
-    // Only annotation/export trees may be written; photo bytes are never a save target.
-    if((!/^VersionPrevia\//.test(p)&&! /^(ROI|YOLO|Recuentos|JSON)\/HumanReviewed\//.test(p))||/\.(jpe?g|png|tiff?|webp)$/i.test(p))throw Error('Destino no autorizado');
+    if(!/^(ROI|YOLO|Recuentos|JSON)\/HumanReviewed\//.test(p)||/\.(jpe?g|png|tiff?|webp)$/i.test(p))throw Error('Destino no autorizado');
     const payload=typeof data==='string'?new TextEncoder().encode(data):data;
-    for(let attempt=0;attempt<3;attempt++){
-      let writer;
-      try{writer=await(await fileHandle(root,p,true)).createWritable();await writer.write(payload);await writer.close();if(await digest(await bytes(root,p))!==await digest(payload))throw Error('Verificación fallida: '+p);return;}
-      catch(e){if(writer)try{await writer.abort();}catch{}if(attempt===2||!['InvalidStateError','NotReadableError','NotFoundError','UnknownError'].includes(e.name))throw e;await new Promise(r=>setTimeout(r,200*(attempt+1)));}
-    }
+    for(let n=0;;n++){let writer;try{writer=await(await fileHandle(root,p,true)).createWritable();await writer.write(payload);await writer.close();if(await digest(await bytes(root,p))!==await digest(payload))throw Error('Verificación fallida: '+p);return;}
+      catch(e){if(writer)try{await writer.abort();}catch{}if(n>=2||!['InvalidStateError','NotReadableError','NotFoundError','UnknownError'].includes(e.name))throw e;await new Promise(r=>setTimeout(r,200*(n+1)));}}
   };
-  // Human saves reference the immutable automatic baseline; no Automatic path is a write target.
-  const automaticPath=`JSON/Automatic/${id}/Anotaciones.json`,automatic=await read(automaticPath);
+  const managed=(tree,relative)=>{const name=relative.split('/').at(-1);if(name==='manifest.json')return true;if(tree==='JSON')return name==='Anotaciones.json';if(tree==='ROI')return /\.(zip|roi)$/i.test(name)||name==='smear-review.json';if(tree==='YOLO')return /\.txt$/i.test(name)||name==='taxonomy.json';return ['cells.csv','fields.csv'].includes(name)||name.endsWith('_excluded_pending.json');};
+  const collect=async()=>{const result=new Map();
+    const walk=async(dir,tree,relative='')=>{for await(const [name,item] of dir.entries()){
+      if(name.startsWith('VersionAnterior_')||name==='VersionPrevia'||name==='GuardadoPendiente.json')continue;
+      const rel=relative+name;if(item.kind==='directory')await walk(item,tree,rel+'/');
+      else if(managed(tree,rel))result.set(tree+'/HumanReviewed/'+id+'/'+rel,{tree,relative:rel,data:new Uint8Array(await(await item.getFile()).arrayBuffer())});
+    }};
+    for(const tree of trees){let d=root;try{for(const part of [tree,'HumanReviewed',id])d=await d.getDirectoryHandle(part);}catch(e){if(e.name==='NotFoundError')continue;throw e;}await walk(d,tree);}
+    return result;
+  };
+  const previous=await collect(),stamp=backupStamp(new Date());let version=stamp;
+  for(let n=2;;n++){let exists=false;for(const tree of trees){let d=root;try{for(const part of [tree,'HumanReviewed',id,version])d=await d.getDirectoryHandle(part);exists=true;break;}catch(e){if(e.name!=='NotFoundError')throw e;}}if(!exists)break;version=stamp+'_'+String(n).padStart(2,'0');}
+  const backups={};
+  for(const [path,item] of previous){const base=item.tree+'/HumanReviewed/'+id+'/'+version+'/';backups[item.tree]=base;await write(base+item.relative,item.data);}
+  // Verify the live files again after archiving, before replacing them.
+  const latest=await collect();if(latest.size!==previous.size)throw Error('Los archivos cambiaron durante el archivado. No se ha sustituido nada.');
+  for(const [path,item] of previous)if(!latest.has(path)||await digest(latest.get(path).data)!==await digest(item.data))throw Error('Los archivos cambiaron durante el archivado. No se ha sustituido nada.');
+  const automaticPath='JSON/Automatic/'+id+'/Anotaciones.json',automatic=await read(automaticPath);
   revision.project.annotationStage='HumanReviewed';
   if(current){const disk=JSON.parse(new TextDecoder().decode(current));if(disk.automaticDraft)revision.project.automaticDraft=disk.automaticDraft;}
-  if(!revision.project.automaticDraft&&automatic){
-    const baseline=JSON.parse(new TextDecoder().decode(automatic));
-    if(baseline.images[0].sourceSha256!==revision.project.images[0].sourceSha256)throw Error('El borrador automático pertenece a otra foto');
-    revision.project.automaticDraft={path:automaticPath,sha256:await digest(automatic),revisionId:baseline.revisionId||null};
-  }
-  const previous=new Map();
-  const collect=async(dir,prefix)=>{for await(const [name,item]of dir.entries()){if(item.kind==='directory')await collect(item,prefix+name+'/');else previous.set(prefix+name,new Uint8Array(await(await item.getFile()).arrayBuffer()));}};
-  for(const tree of selectedTrees){let d=root;try{for(const part of [tree,'HumanReviewed',id])d=await d.getDirectoryHandle(part);}catch(e){if(e.name==='NotFoundError')continue;throw e;}await collect(d,tree+'/HumanReviewed/'+id+'/');}
-  // Use short flat backup names to avoid deeply nested cloud paths; the manifest retains original paths.
-  if([...previous.keys()].some(p=>/\.(jpe?g|png|tiff?|webp)$/i.test(p)))throw Error('Hay fotografías dentro de las carpetas de exportación. No se ha modificado nada.');
-  const parent=await(await root.getDirectoryHandle('VersionPrevia',{create:true})).getDirectoryHandle(id,{create:true});
-  const stamp=backupStamp(new Date()),backupFiles=[];let version=stamp;
-  for(let n=2;;n++){try{await parent.getDirectoryHandle(version);version=stamp+'_'+String(n).padStart(2,'0');}catch(e){if(e.name!=='NotFoundError')throw e;break;}}
-  const backup='VersionPrevia/'+id+'/'+version+'/';
-  for(const [p,data]of previous){
-    const storedAs=p===jsonPath?'Anotaciones.json':'f'+String(backupFiles.length).padStart(5,'0')+'.bin';
-    await write(backup+storedAs,data);backupFiles.push({path:p,storedAs,sha256:await digest(data)});
-  }
-  if(previous.size)await write(backup+'manifest.json',JSON.stringify({files:backupFiles},null,2));
-  // Recheck the revision after preparing the backup, before changing current exports.
-  const latest=await read(jsonPath);
-  if((latest?await digest(latest):null)!==currentHash)throw Error('La revisión cambió durante el guardado; no se ha sustituido nada.');
-  await write(lock,JSON.stringify({backup,startedAt:new Date().toISOString()}));
-  const written=new Set([jsonPath,...selectedTrees.map(t=>t+'/HumanReviewed/'+id+'/manifest.json')]);
-  const files=exportsFor(revision.project,{sourceHumanJSONHash:currentHash});
-  for(const [p,data]of files){
-    if(!selectedTrees.includes(p.split('/')[0]))continue;
-    let target;
-    if(p.startsWith('ROI/'))target=`ROI/HumanReviewed/${id}/`+p.slice(4).replace(id+'_','');
-    else if(p.startsWith('YOLO/'))target=`YOLO/HumanReviewed/${id}/`+p.slice(5);
-    else target=`Recuentos/HumanReviewed/${id}/`+p.slice(10);
-    await write(target,data);written.add(target);
-  }
-  // Remove obsolete exports only after the backup and replacements were verified.
-  const generated=p=>p==='ROI/HumanReviewed/'+id+'/TODAS.zip'||p==='YOLO/HumanReviewed/'+id+'/Revisado/'+id+'.txt'||p==='YOLO/HumanReviewed/'+id+'/Pendiente_NO_ENTRENAR/'+id+'.txt'||p==='Recuentos/HumanReviewed/'+id+'/cells.csv'||p==='Recuentos/HumanReviewed/'+id+'/fields.csv'||p==='Recuentos/HumanReviewed/'+id+'/'+id+'_excluded_pending.json';
-  for(const p of previous.keys())if(generated(p)&&!written.has(p)){
-    const parts=p.split('/'),name=parts.pop();let d=root;for(const part of parts)d=await d.getDirectoryHandle(part);
-    try{await d.removeEntry(name);}catch(e){if(e.name!=='NotFoundError')throw e;}
-  }
-  // Persist the editable review only for JSON/all; other buttons leave it and its hash intact.
+  if(!revision.project.automaticDraft&&automatic){const baseline=JSON.parse(new TextDecoder().decode(automatic));if(baseline.images[0].sourceSha256!==sha)throw Error('El borrador automático pertenece a otra foto');revision.project.automaticDraft={path:automaticPath,sha256:await digest(automatic),revisionId:baseline.revisionId||null};}
+  const latestJSON=await read(jsonPath);if((latestJSON?await digest(latestJSON):null)!==currentHash)throw Object.assign(Error('La revisión cambió durante el archivado.'),{code:'REVISION_CONFLICT'});
+  if(await read(lock))throw Error('Otra sesión está guardando esta foto.');
+  await write(lock,JSON.stringify({backups,startedAt:new Date().toISOString()}));
+  const written=new Set(),files=exportsFor(revision.project,{sourceHumanJSONHash:currentHash});
+  for(const [p,data] of files){const tree=p.split('/')[0];if(!trees.includes(tree))continue;let rel=p.slice(tree.length+1);if(tree==='ROI')rel=rel.replace(id+'_','');const target=tree+'/HumanReviewed/'+id+'/'+rel;await write(target,data);written.add(target);}
   const annotationHash=await digest(new TextEncoder().encode(JSON.stringify({images:revision.project.images,reviewer:revision.project.reviewer})));
   let resultHash=currentHash;
-  if(savesJSON){
-    const json=JSON.stringify(revision.project,null,2);await write(jsonPath,json);
-    resultHash=await digest(new TextEncoder().encode(json));
-  }
-  for(const tree of selectedTrees)await write(`${tree}/HumanReviewed/${id}/manifest.json`,JSON.stringify({revisionId:revision.project.revisionId,format:tree,annotationHash,jsonPath: savesJSON?jsonPath:null,previous:previous.size?backup:null,photoSha256:revision.project.images[0].sourceSha256},null,2));
-  const lockParts=lock.split('/'),lockName=lockParts.pop();
-  for(let attempt=0;;attempt++)try{let d=root;for(const part of lockParts)d=await d.getDirectoryHandle(part);await d.removeEntry(lockName);break;}catch(e){if(attempt===3||!['NotFoundError','InvalidStateError','NotReadableError'].includes(e.name))throw Error('Revisiones escritas; no se pudo retirar el indicador de guardado: '+e.message);await new Promise(r=>setTimeout(r,250*(attempt+1)));}
-  return {project:revision.project,sha256:resultHash,jsonPath,savedJSON:savesJSON,formats:selectedTrees,annotationHash,backup:previous.size?backup:null};
-
+  if(trees.includes('JSON')){const json=JSON.stringify(revision.project,null,2);await write(jsonPath,json);written.add(jsonPath);resultHash=await digest(new TextEncoder().encode(json));}
+  for(const tree of trees){const path=tree+'/HumanReviewed/'+id+'/manifest.json';await write(path,JSON.stringify({revisionId:revision.project.revisionId,format:tree,annotationHash,jsonPath:trees.includes('JSON')?jsonPath:null,previous:backups[tree]||null,photoSha256:sha},null,2));written.add(path);}
+  // Retire obsolete active files only after all replacements and archives are verified.
+  for(const path of previous.keys())if(!written.has(path)){const parts=path.split('/'),name=parts.pop();let d=root;for(const part of parts)d=await d.getDirectoryHandle(part);try{await d.removeEntry(name);}catch(e){if(e.name!=='NotFoundError')throw e;}}
+  const parts=lock.split('/'),name=parts.pop();let d=root;for(const part of parts)d=await d.getDirectoryHandle(part);await d.removeEntry(name);
+  return {project:revision.project,sha256:resultHash,jsonPath,savedJSON:trees.includes('JSON'),formats:trees,annotationHash,backup:Object.keys(backups).length?version:null,backups};
 }
-
 // 5. Continue the human revision when present; otherwise start from the preserved automatic draft.
 export async function preferredRevision(root,current,sha){
   const {bytes}=await import('./storage.mjs');
