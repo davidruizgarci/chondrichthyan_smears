@@ -1,6 +1,6 @@
 {
   "version": "2026-12-18",
-  "build": "grid-multi-v3",
+  "build": "photo-picker-v4",
   "roiSetImport": true,
   "cellTypeFilters": true,
   "stickyClassMode": true,
@@ -22,5 +22,6 @@
   "awaitRememberedDestination": true,
   "tileReview": true,
   "marqueeSelection": true,
-  "timestampedBackups": true
+  "timestampedBackups": true,
+  "photoPickerStart": true
 }

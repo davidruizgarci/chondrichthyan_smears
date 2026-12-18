@@ -1,7 +1,7 @@
-import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=grid-multi-v3';
+import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=photo-picker-v4';
 import {digest} from './storage.mjs';
-import {tiles,intersects,rect,invalidateTiles} from './review-grid.mjs?v=grid-multi-v3';
-import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=grid-multi-v3';
+import {tiles,intersects,rect,invalidateTiles} from './review-grid.mjs?v=photo-picker-v4';
+import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=photo-picker-v4';
 // 1. Keep browser edits separate from immutable photographs and proposals.
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
 let project,folder,baseHash,index=0,selected=null,image=null,dirty=false,mode='select',gesture=null,history=[],busy=false,loadToken=0,files=null,readOnly=false,versions=[],activeSnapshot=null;
@@ -63,11 +63,15 @@ function refresh(){
 }
 
 // 2. Open independent local files; associate annotations by image hash, never folder names.
-let photoFile=null;
-$('open').onclick=()=>{
+let photoFile=null,photoHandle=null;
+$('open').onclick=async()=>{
   if(dirty&&!confirm('Hay cambios sin guardar. ¿Descartarlos y abrir otra foto?'))return;
-  $('photoFile').value='';
-  $('photoFile').click();
+  if(typeof showOpenFilePicker==='function'){
+    try{const [handle]=await showOpenFilePicker({id:'smear-review-photo',multiple:false,types:[{description:'Fotografías',accept:{'image/*':['.jpg','.jpeg','.png','.tif','.tiff','.webp']}}]});
+      const chosen=await handle.getFile();photoHandle=handle;await openPhoto(chosen);return;
+    }catch(e){if(e.name==='AbortError')return;status('No se pudo abrir el selector de fotos: '+e.message,true);return;}
+  }
+  $('photoFile').value='';$('photoFile').click();
 };
 $('connect').onclick=()=>{
   if(!photoFile){status('Abre primero una fotografía.',true);return;}
@@ -75,9 +79,8 @@ $('connect').onclick=()=>{
   $('annotationFiles').value='';
   $('annotationFiles').click();
 };
-$('photoFile').onchange=async e=>{
-  const chosen=e.target.files[0];
-  if(!chosen)return;
+$('photoFile').onchange=async e=>{const chosen=e.target.files[0];if(!chosen)return;photoHandle=null;await openPhoto(chosen);};
+async function openPhoto(chosen){
   try{
     setBusy(true);
     const raw=new Uint8Array(await chosen.arrayBuffer()),sha=await digest(raw);
@@ -92,7 +95,7 @@ $('photoFile').onchange=async e=>{
       try{const saved=await preferredRevision(destination,project,sha);await installSingle(saved.project);status('Abierta '+saved.branch+': '+saved.path);}catch(e){status('Foto abierta. '+e.message);}
     }
   }catch(e){status(e.message,true);}finally{setBusy(false);}
-};
+}
 async function installSingle(data){
   formatState.clear();showSaveState();
   project=validate(data);index=0;selected=null;doubtReviewTarget=null;selectedIds.clear();history=[];dirty=false;readOnly=false;activeClass=null;activeInspector='cell';showInspectorTab(activeInspector);
@@ -278,16 +281,17 @@ async function verifyDestination(root){
   for(const branch of ['HumanReviewed','Automatic'])try{let d=root;for(const part of ['JSON',branch,f.id])d=await d.getDirectoryHandle(part);const j=JSON.parse(await(await(await d.getFileHandle('Anotaciones.json')).getFile()).text());if(!j.images.some(x=>x.sourceSha256===f.sourceSha256))throw Error('La foto del destino no coincide.');return;}catch(e){if(e.name!=='NotFoundError')throw e;}
   throw Error('No encuentro esta foto en el destino. Selecciona su carpeta RevisionWeb.');
 }
-function showDestination(){$('destination').textContent=destination?'Destino: '+destination.name+' / HumanReviewed: JSON, ROI, YOLO y recuentos por foto':'Destino sin seleccionar: elige RevisionWeb la primera vez';}
+function showDestination(){$('destination').textContent=destination?'Destino: '+destination.name+' / HumanReviewed: JSON, ROI, YOLO y recuentos por foto':photoHandle?'Primera selección: el selector abrirá la carpeta de la foto. Sube a RevisionWeb y selecciónala.':'Destino sin seleccionar. Elige RevisionWeb y autorízala una vez.';}
 async function chooseDestination(){
   if(typeof showDirectoryPicker!=='function')throw Error('Para guardar en carpetas usa Chrome o Edge de escritorio. Puedes descargar un JSON de rescate.');
-  // Recover the authorised root before constructing the native picker's start location.
-  await dbReady;
+  // Invoke the picker directly from the click to retain transient activation.
   const options={mode:'readwrite',id:'smear-review-save'};
-  if(destination||lastDestination)options.startIn=destination||lastDestination;
+  if(destination)options.startIn=destination;
+  else if(photoHandle)options.startIn=photoHandle;
+  else if(lastDestination)options.startIn=lastDestination;
   let chosen;
   try{chosen=await showDirectoryPicker(options);}catch(e){if(e.name!=='NotFoundError')throw e;chosen=await showDirectoryPicker({mode:'readwrite',id:'smear-review-save'});}
-  if(chosen.name===field()?.id||['ROI','YOLO','Recuentos','Revisiones','JSON','Automatic','HumanReviewed','VersionPrevia'].includes(chosen.name))throw Error('Selecciona RevisionWeb; has elegido una carpeta de exportación o de una foto. No se ha guardado nada.');
+  if(chosen.name!=='RevisionWeb')throw Error('Selecciona RevisionWeb; has elegido una carpeta de exportación o de una foto. No se ha guardado nada.');
   destination=chosen;lastDestination=chosen;formatState.clear();showSaveState();showDestination();
   const db=await dbReady;
   if(db){const tx=db.transaction('handles','readwrite'),store=tx.objectStore('handles');store.put(chosen,'destination');if(field())store.put(chosen,specimenKey(field().id));}
