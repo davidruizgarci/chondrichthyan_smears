@@ -9,7 +9,7 @@ function createMonitor(root){
    const stage=stages.includes(state.status)?state.status:'preparing';
    const number=n=>Number.isFinite(n)&&n>=0?n:0;
    const last=Math.max(fs.statSync(relativeFile(root,job.progress)).mtimeMs,fs.statSync(relativeFile(root,job.state)).mtimeMs);
-   const r={id:job.id,specimen:job.specimen,stage,ready:false,imagesComplete:number(p.images_complete),imagesTotal:number(p.images_total),tilesComplete:number(p.tiles_complete),tilesTotal:number(p.tiles_total),currentImage:typeof p.current_image==='string'&&/^\w+$/.test(p.current_image)?p.current_image:null,lastProgressAt:new Date(last).toISOString(),stale:Date.now()-last>180000};
+   const r={id:job.id,specimen:job.specimen,kind:job.kind==='comparison'?'comparison':'annotations',stage,ready:false,imagesComplete:number(p.images_complete),imagesTotal:number(p.images_total),tilesComplete:number(p.tiles_complete),tilesTotal:number(p.tiles_total),currentImage:typeof p.current_image==='string'&&/^\w+$/.test(p.current_image)?p.current_image:null,lastProgressAt:new Date(last).toISOString(),stale:Date.now()-last>180000};
    // 1.1. A ready label requires a completed pipeline and verified exports for all fields.
    if(stage==='completed'){
     const pub=read(job.publication);if(pub.status!=='published'||!r.imagesTotal||pub.summary?.length!==r.imagesTotal||!pub.outputs?.length)throw Error('Incomplete manifest');

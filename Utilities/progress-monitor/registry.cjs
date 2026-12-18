@@ -8,6 +8,7 @@ function relativeFile(root,name){
 }
 function readRegistry(root){const p=registryPath(root);if(!fs.existsSync(p))return {schema:'smear-progress-registry/v1',activeId:null,jobs:[]};const r=JSON.parse(fs.readFileSync(p,'utf8').replace(/^\uFEFF/,''));if(r.schema!=='smear-progress-registry/v1'||!Array.isArray(r.jobs))throw Error('Unsupported registry');return r;}
 function register(root,job){
+ if(job.kind!==undefined&&!['comparison','annotations'].includes(job.kind))throw Error('Invalid job kind');
  if(!/^[A-Za-z0-9_-]+$/.test(job.id)||!/^\w+$/.test(job.specimen))throw Error('Invalid job identity');
  for(const name of ['state','progress','publication','outputs'])relativeFile(root,job[name]);
  for(const name of ['state','progress','outputs'])if(!fs.existsSync(relativeFile(root,job[name])))throw Error('Missing '+name);

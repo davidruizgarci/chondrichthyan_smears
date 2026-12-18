@@ -22,3 +22,5 @@ El servicio escucha únicamente en loopback. Admite GET/OPTIONS, rutas explícit
 ## Verificación
 
 node test.cjs prueba tamaños de lote variables, estados, SHA-256, corrupción de exportaciones, rutas, CORS y solicitudes privadas. Usa un directorio temporal; no cambia datos científicos.
+
+Optional registry field kind can be comparison or annotations (default). Experimental comparisons show an experiment-completed message and do not display instructions implying that the results are an Automatic annotation package.
