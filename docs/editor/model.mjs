@@ -1,4 +1,4 @@
-import {encodeRectangleROI,csv} from './imagej-codec.mjs?v=selection-menu-v6';
+import {encodeRectangleROI,csv} from './imagej-codec.mjs?v=hand-pan-v7';
 
 
 // 1. Version the taxonomy so historical WBC never become granulocytes implicitly.
@@ -18,7 +18,7 @@ export function upgrade(data){
   // Preserve explicit prior exclusions while adopting active-by-default count inclusion.
   for(const f of next.images)for(const c of f.cells){
     if(c.nucleusVisibility==='incomplete'&&!c.deleted){c.deleted=true;c.deletionReason='cut_nucleus';c.deletedBy=c.nucleusReviewer||'';c.inclusionMigration='explicit prior nucleus exclusion';f.coverageReviewed=false;}
-    if(c.nucleusVisibility==='unclear')c.doubtful=true;
+    // Unclear nuclear suggestions never create a reviewer doubt flag.
   }
   next.countInclusionPolicy='active-unless-excluded/v1';
   return validate(next);

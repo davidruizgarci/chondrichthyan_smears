@@ -1,6 +1,6 @@
-import {validate,exportsFor,upgrade,zipFiles} from './model.mjs?v=selection-menu-v6';
+import {validate,exportsFor,upgrade,zipFiles} from './model.mjs?v=hand-pan-v7';
 import {digest} from './storage.mjs';
-import {backupStamp} from './review-grid.mjs?v=selection-menu-v6';
+import {backupStamp} from './review-grid.mjs?v=hand-pan-v7';
 
 // 1. Match the selected photo by bytes; retain one field and all provenance.
 export async function importAnnotations(files,current,sha){
@@ -43,7 +43,7 @@ export async function importAnnotations(files,current,sha){
       continue;
     }
     seen.set(id,box);
-    f.cells.push({id,box,cls:null,classConfirmed:false,boxReviewed:false,nucleusVisibility:'unassessed',autoSuppressed:false,doubtful:!!named?.[3],doubtNote:'',deleted:false,source:{method:'ImageJ rectangle/set import; geometry only; image association supplied by user',name:file.name,classHintNotConfirmed:named?.[2]||null,sha256:await digest(new Uint8Array(raw))}});
+    f.cells.push({id,box,cls:null,classConfirmed:false,boxReviewed:false,nucleusVisibility:'unassessed',autoSuppressed:false,doubtful:false,doubtNote:'',deleted:false,source:{method:'ImageJ rectangle/set import; geometry only; image association supplied by user',name:file.name,classHintNotConfirmed:named?.[2]||null,doubtHintNotConfirmed:!!named?.[3],sha256:await digest(new Uint8Array(raw))}});
   }
   if(reviewSet){
     if(reviewSet.schema!=='imagej-roi-set-review/v1')throw Error('Metadatos del conjunto ROI incompatibles');

@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $server = Join-Path $PSScriptRoot 'serve-editor.mjs'
 $url = 'http://127.0.0.1:8790/editor/'
 $running = $false
-try { $response = Invoke-WebRequest -Uri ($url + 'VERSION.json') -UseBasicParsing -TimeoutSec 2; $running = $response.Content -match 'selection-menu-v6' } catch {}
+try { $response = Invoke-WebRequest -Uri ($url + 'VERSION.json') -UseBasicParsing -TimeoutSec 2; $running = $response.Content -match 'hand-pan-v7' } catch {}
 if (-not $running) {
   $node = (Get-Command node -ErrorAction Stop).Source
   Start-Process -FilePath $node -ArgumentList @('"' + $server + '"') -WindowStyle Hidden

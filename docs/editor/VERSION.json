@@ -1,6 +1,6 @@
 {
   "version": "2026-12-18",
-  "build": "selection-menu-v6",
+  "build": "hand-pan-v7",
   "roiSetImport": true,
   "cellTypeFilters": true,
   "stickyClassMode": true,
@@ -27,5 +27,7 @@
   "folderVersions": true,
   "ctrlRightDelete": true,
   "ctrlLeftToggleSelection": true,
-  "collapsibleTools": true
+  "collapsibleTools": true,
+  "temporaryHandPan": true,
+  "manualDoubtOnly": true
 }

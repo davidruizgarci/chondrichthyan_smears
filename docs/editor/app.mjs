@@ -1,11 +1,14 @@
-import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=selection-menu-v6';
+import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=hand-pan-v7';
 import {digest} from './storage.mjs';
-import {tiles,intersects,rect,invalidateTiles} from './review-grid.mjs?v=selection-menu-v6';
-import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=selection-menu-v6';
+import {tiles,intersects,rect,invalidateTiles} from './review-grid.mjs?v=hand-pan-v7';
+import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=hand-pan-v7';
 // 1. Keep browser edits separate from immutable photographs and proposals.
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
 let project,folder,baseHash,index=0,selected=null,image=null,dirty=false,mode='select',gesture=null,history=[],busy=false,loadToken=0,files=null,readOnly=false,versions=[],activeSnapshot=null;
 const view={scale:1,x:0,y:0};
+let handPan=false;
+function setHandPan(on){handPan=on;$('handPan').classList.toggle('active',on);$('handPan').setAttribute('aria-pressed',String(on));canvas.classList.toggle('hand-pan-active',on);canvas.classList.remove('hand-panning');}
+$('handPan').onclick=()=>setHandPan(!handPan);
 let selectedIds=new Set(),doubtReviewTarget=null;
 let classFilter='all',activeClass=null,gridVisible=localStorage.getItem('smear-review-grid')==='true',activeInspector='cell';
 const classFilters=[['classAll','all'],['classRBC',0],['classGranulocyte',1],['classLymphocyte',2],['classThrombocyte',3],['classOther',4],['classUnknown','unknown']];
@@ -16,7 +19,7 @@ const clone=v=>structuredClone(v),clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
 const formatState=new Set();
 const exportButtons=['save','saveJSON','export','exportYOLO','bundle'];
-function setBusy(value){busy=value;document.querySelector('main').inert=value;$('open').disabled=value;$('connect').disabled=value;for(const id of exportButtons)$(id).disabled=value||!project||readOnly;}
+function setBusy(value){busy=value;$('handPan').disabled=value||!image;document.querySelector('main').inert=value;$('open').disabled=value;$('connect').disabled=value;for(const id of exportButtons)$(id).disabled=value||!project||readOnly;}
 function changed(annotationEdited=true){if(annotationEdited&&field()?.reviewStatus==='final'){const f=field(),at=new Date().toISOString();f.reviewStatus='pending';f.reviewStatusBy=project.reviewer||'';f.reviewStatusAt=at;f.reviewStatusHistory??=[];f.reviewStatusHistory.push({status:'pending',reviewer:f.reviewStatusBy,at,reason:'annotation_changed'});status('La imagen volvió a Pendiente porque cambió su revisión.');}formatState.clear();showSaveState();dirty=true;$('dirty').textContent='Cambios sin guardar';}
 function change(fn,annotationEdited=true){if(!project||busy||readOnly)return;const before=clone(project);history.push(before);if(history.length>30)history.shift();fn();if(annotationEdited){const old=new Map(before.images[index].cells.map(c=>[c.id,JSON.stringify(c)])),boxes=[];for(const c of field().cells)if(old.get(c.id)!==JSON.stringify(c)){const prior=before.images[index].cells.find(x=>x.id===c.id);if(prior)boxes.push(prior.box);boxes.push(c.box);}invalidateTiles(field(),boxes);}changed(annotationEdited);refresh();}
 function requireReviewer(){if(!$('reviewer').value.trim())throw Error('Escribe tu nombre de revisor');project.reviewer=$('reviewer').value.trim();}
@@ -131,6 +134,7 @@ async function load(i){
 function resize(){const r=$('canvasWrap').getBoundingClientRect();canvas.width=Math.max(1,Math.round(r.width*devicePixelRatio));canvas.height=Math.max(1,Math.round(r.height*devicePixelRatio));draw();}
 function fit(){if(!image)return;view.scale=Math.min(canvas.clientWidth/image.naturalWidth,canvas.clientHeight/image.naturalHeight)*.96;view.x=(canvas.clientWidth-image.naturalWidth*view.scale)/2;view.y=(canvas.clientHeight-image.naturalHeight*view.scale)/2;draw();}
 function draw(){
+  $('handPan').disabled=!image||busy;
   ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);ctx.clearRect(0,0,canvas.clientWidth,canvas.clientHeight);
   if(!image)return;
   ctx.translate(view.x,view.y);ctx.scale(view.scale,view.scale);ctx.drawImage(image,0,0);
@@ -157,6 +161,8 @@ function drawGrid(){ctx.save();ctx.setLineDash([]);for(const t of tiles(field().
 const pointer=e=>{const r=canvas.getBoundingClientRect();return [(e.clientX-r.left-view.x)/view.scale,(e.clientY-r.top-view.y)/view.scale];};
 canvas.onpointerdown=e=>{
   if(!image||busy)return;const q=pointer(e);canvas.setPointerCapture(e.pointerId);
+  // The hand temporarily overrides the tool and classification mode without changing either.
+  if(handPan&&(e.button===0||e.button===1)){e.preventDefault();gesture={kind:'pan',start:[e.clientX,e.clientY],initial:[view.x,view.y]};canvas.classList.add('hand-panning');return;}
   if(gridVisible&&!e.ctrlKey&&e.button===0&&!readOnly){for(const t of tiles(field().width,field().height)){const b=gridButton(t);if(q[0]>=b[0]&&q[0]<=b[2]&&q[1]>=b[1]&&q[1]<=b[3]){change(()=>{const f=field();f.reviewGrid??={size:500,reviewed:{}};if(f.reviewGrid.reviewed[t.key])delete f.reviewGrid.reviewed[t.key];else f.reviewGrid.reviewed[t.key]={reviewer:$('reviewer').value.trim(),at:new Date().toISOString()};},false);return;}}}
   // Ctrl + izquierda ajusta la selección. Ctrl + derecha elimina.
   if(e.ctrlKey&&(e.button===0||e.button===2)){
@@ -200,7 +206,7 @@ canvas.onpointermove=e=>{
   invalidateTiles(f,[g.initial,cell().box]);f.coverageReviewed=false;changed();draw();
 };
 function finish(){
-  const g=gesture;gesture=null;if(!g)return;
+  const g=gesture;gesture=null;canvas.classList.remove('hand-panning');if(!g)return;
   if(g.kind==='pick'){selectedIds.clear();selected=g.hit;doubtReviewTarget=cell()?.doubtful?selected:null;refresh();return;}
   if(g.kind==='marquee'){const b=rect(g.start,g.current);const hits=field().cells.filter(c=>visible(c)&&!c.deleted&&intersects(c.box,b));selectedIds=new Set(hits.map(c=>c.id));selected=hits.length===1?hits[0].id:null;doubtReviewTarget=cell()?.doubtful?selected:null;if(hits.length===1)selectedIds.clear();refresh();return;}
   if(g.kind==='add'){
@@ -272,7 +278,7 @@ $('nextVisible').onclick=()=>{
 };
 $('fit').onclick=fit;$('onlyUnknown').onchange=()=>{classFilter=$('onlyUnknown').checked?'unknown':'all';refresh();};$('showBoxes').onchange=draw;$('showGrid').onchange=()=>{gridVisible=$('showGrid').checked;try{localStorage.setItem('smear-review-grid',String(gridVisible));}catch{}draw();};
 $('undo').onclick=()=>{if(!readOnly&&history.length){project=history.pop();selected=null;selectedIds.clear();changed(false);refresh();}};
-document.addEventListener('keydown',e=>{if(busy||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;if(e.key==='Escape'){activeClass=null;selectedIds.clear();selected=null;$('select').click();refresh();status('Selección y modo de clasificación desactivados.');return;}if(e.ctrlKey&&e.key.toLowerCase()==='z'){e.preventDefault();$('undo').click();}else if(e.key==='1')classify(0);else if(e.key==='2')classify(1);else if(e.key==='3')classify(2);else if(e.key==='4')classify(3);else if(e.key==='5')classify(4);else if(e.key==='0')classify(null);else if(e.key.toLowerCase()==='n')$('next').click();else if(e.key==='Delete')$('remove').click();});
+document.addEventListener('keydown',e=>{if(busy||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;if(e.key==='Escape'){if(handPan){setHandPan(false);return;}activeClass=null;selectedIds.clear();selected=null;$('select').click();refresh();status('Selección y modo de clasificación desactivados.');return;}if(e.ctrlKey&&e.key.toLowerCase()==='z'){e.preventDefault();$('undo').click();}else if(e.key==='1')classify(0);else if(e.key==='2')classify(1);else if(e.key==='3')classify(2);else if(e.key==='4')classify(3);else if(e.key==='5')classify(4);else if(e.key==='0')classify(null);else if(e.key.toLowerCase()==='n')$('next').click();else if(e.key==='Delete')$('remove').click();});
 
 // 5. Remember a user-selected destination; never derive disk paths from a photo input.
 let destination=null,lastDestination=null;
