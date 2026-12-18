@@ -1,4 +1,4 @@
-import {encodeRectangleROI,csv} from './imagej-codec.mjs?v=folder-versions-v5';
+import {encodeRectangleROI,csv} from './imagej-codec.mjs?v=selection-menu-v6';
 
 
 // 1. Version the taxonomy so historical WBC never become granulocytes implicitly.

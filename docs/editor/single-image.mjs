@@ -1,6 +1,6 @@
-import {validate,exportsFor,upgrade,zipFiles} from './model.mjs?v=folder-versions-v5';
+import {validate,exportsFor,upgrade,zipFiles} from './model.mjs?v=selection-menu-v6';
 import {digest} from './storage.mjs';
-import {backupStamp} from './review-grid.mjs?v=folder-versions-v5';
+import {backupStamp} from './review-grid.mjs?v=selection-menu-v6';
 
 // 1. Match the selected photo by bytes; retain one field and all provenance.
 export async function importAnnotations(files,current,sha){

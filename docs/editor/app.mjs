@@ -1,7 +1,7 @@
-import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=folder-versions-v5';
+import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=selection-menu-v6';
 import {digest} from './storage.mjs';
-import {tiles,intersects,rect,invalidateTiles} from './review-grid.mjs?v=folder-versions-v5';
-import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=folder-versions-v5';
+import {tiles,intersects,rect,invalidateTiles} from './review-grid.mjs?v=selection-menu-v6';
+import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=selection-menu-v6';
 // 1. Keep browser edits separate from immutable photographs and proposals.
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
 let project,folder,baseHash,index=0,selected=null,image=null,dirty=false,mode='select',gesture=null,history=[],busy=false,loadToken=0,files=null,readOnly=false,versions=[],activeSnapshot=null;
@@ -158,12 +158,21 @@ const pointer=e=>{const r=canvas.getBoundingClientRect();return [(e.clientX-r.le
 canvas.onpointerdown=e=>{
   if(!image||busy)return;const q=pointer(e);canvas.setPointerCapture(e.pointerId);
   if(gridVisible&&!e.ctrlKey&&e.button===0&&!readOnly){for(const t of tiles(field().width,field().height)){const b=gridButton(t);if(q[0]>=b[0]&&q[0]<=b[2]&&q[1]>=b[1]&&q[1]<=b[3]){change(()=>{const f=field();f.reviewGrid??={size:500,reviewed:{}};if(f.reviewGrid.reviewed[t.key])delete f.reviewGrid.reviewed[t.key];else f.reviewGrid.reviewed[t.key]={reviewer:$('reviewer').value.trim(),at:new Date().toISOString()};},false);return;}}}
-  // Ctrl-click retires the smallest visible hit, independently of the current editing tool.
-  if(e.ctrlKey&&e.button===0){
+  // Ctrl + izquierda ajusta la selección. Ctrl + derecha elimina.
+  if(e.ctrlKey&&(e.button===0||e.button===2)){
     e.preventDefault();
-    if(readOnly)return;
     const hits=field().cells.filter(c=>!c.deleted&&visible(c)&&q[0]>=c.box[0]&&q[0]<=c.box[2]&&q[1]>=c.box[1]&&q[1]<=c.box[3]).sort((a,b)=>(a.box[2]-a.box[0])*(a.box[3]-a.box[1])-(b.box[2]-b.box[0])*(b.box[3]-b.box[1]));
-    if(hits.length){const targets=selectedIds.has(hits[0].id)?field().cells.filter(c=>selectedIds.has(c.id)):[hits[0]];change(()=>{for(const c of targets)removeDetection(c,field(),'false_detection',$('reviewer').value);selected=null;selectedIds.clear();});}
+    if(!hits.length)return;
+    const hit=hits[0];
+    if(e.button===0){
+      activeClass=null;const ids=new Set(selectedIds.size?selectedIds:selected?[selected]:[]);
+      if(ids.has(hit.id))ids.delete(hit.id);else ids.add(hit.id);
+      selectedIds=ids.size>1?ids:new Set();selected=ids.size===1?[...ids][0]:null;
+      doubtReviewTarget=cell()?.doubtful?selected:null;refresh();return;
+    }
+    if(readOnly)return;
+    const targets=selectedIds.has(hit.id)?field().cells.filter(c=>selectedIds.has(c.id)):[hit];
+    change(()=>{for(const c of targets)removeDetection(c,field(),'false_detection',$('reviewer').value);selected=null;selectedIds.clear();doubtReviewTarget=null;});
     return;
   }
   if(mode==='pan'||e.button===1){gesture={kind:'pan',start:[e.clientX,e.clientY],initial:[view.x,view.y]};return;}
@@ -211,6 +220,17 @@ function finish(){
 canvas.onpointerup=finish;canvas.onpointercancel=finish;
 canvas.onwheel=e=>{if(!image||!e.ctrlKey)return;e.preventDefault();const q=pointer(e),r=canvas.getBoundingClientRect(),s=clamp(view.scale*Math.exp(-e.deltaY*.0015),.03,10);view.x=e.clientX-r.left-q[0]*s;view.y=e.clientY-r.top-q[1]*s;view.scale=s;draw();};
 canvas.oncontextmenu=e=>e.preventDefault();
+const toolMenu=$('toolMenu'),toolTrigger=$('toolTrigger'),toolPanel=$('toolPanel');
+let menuOpen=false,menuPointer='mouse';
+function showTools(open){menuOpen=open;toolPanel.hidden=!open;toolTrigger.setAttribute('aria-expanded',String(open));}
+toolMenu.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')showTools(true);});
+toolMenu.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!toolMenu.querySelector(':focus-visible'))showTools(false);});
+toolTrigger.addEventListener('pointerdown',e=>{menuPointer=e.pointerType;});
+toolTrigger.addEventListener('focus',()=>{if(toolTrigger.matches(':focus-visible'))showTools(true);});
+toolTrigger.addEventListener('click',e=>showTools(e.detail===0||menuPointer!=='mouse'?!menuOpen:true));
+toolMenu.addEventListener('focusout',e=>{if(!toolMenu.contains(e.relatedTarget)&&!toolMenu.matches(':hover'))showTools(false);});
+toolMenu.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();toolTrigger.focus();showTools(false);}});
+document.addEventListener('pointerdown',e=>{if(!toolMenu.contains(e.target))showTools(false);});
 
 // 4. Explicit user actions assign classes, review geometry or retire detections.
 function setActiveClass(cls){if(mode==='multi'||mode==='pan')$('select').click();if(selectedIds.size>1){classify(cls);activeClass=null;refresh();return;}if(cell()&&cls!==null&&($('onlyDoubtful').checked||selected===doubtReviewTarget)){change(()=>{assignClass(cell(),cls,project.reviewer||'');cell().doubtful=false;cell().doubtReviewer=project.reviewer||'';field().coverageReviewed=false;});activeClass=null;doubtReviewTarget=null;refresh();status('Clasificación final asignada y duda retirada. Guarda los cambios en sus carpetas.');return;}activeClass=activeClass===cls?null:cls;if(activeClass!==null){classFilter='all';$('onlyUnknown').checked=false;}refresh();status(activeClass===null?'Modo de clasificación desactivado.':'Modo de clasificación activo: '+LABELS[activeClass]+'. Pulsa cajas para asignarlas.');}

@@ -1,6 +1,6 @@
 {
   "version": "2026-12-18",
-  "build": "folder-versions-v5",
+  "build": "selection-menu-v6",
   "roiSetImport": true,
   "cellTypeFilters": true,
   "stickyClassMode": true,
@@ -24,5 +24,8 @@
   "marqueeSelection": true,
   "timestampedBackups": true,
   "photoPickerStart": true,
-  "folderVersions": true
+  "folderVersions": true,
+  "ctrlRightDelete": true,
+  "ctrlLeftToggleSelection": true,
+  "collapsibleTools": true
 }
