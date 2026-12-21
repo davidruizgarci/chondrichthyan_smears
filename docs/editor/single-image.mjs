@@ -1,6 +1,6 @@
-import {validate,exportsFor,upgrade,zipFiles} from './model.mjs?v=hand-pan-v7';
+import {validate,exportsFor,upgrade,zipFiles} from './model.mjs?v=shortcuts-pan-v8';
 import {digest} from './storage.mjs';
-import {backupStamp} from './review-grid.mjs?v=hand-pan-v7';
+import {backupStamp} from './review-grid.mjs?v=shortcuts-pan-v8';
 
 // 1. Match the selected photo by bytes; retain one field and all provenance.
 export async function importAnnotations(files,current,sha){

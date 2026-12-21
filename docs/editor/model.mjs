@@ -1,4 +1,4 @@
-import {encodeRectangleROI,csv} from './imagej-codec.mjs?v=hand-pan-v7';
+import {encodeRectangleROI,csv} from './imagej-codec.mjs?v=shortcuts-pan-v8';
 
 
 // 1. Version the taxonomy so historical WBC never become granulocytes implicitly.
@@ -68,7 +68,7 @@ export function exportsFor(project,options={}){
       const [x1,y1,x2,y2]=c.box,name=c.cls===null?'SIN_CLASIFICAR':CLASSES[c.cls];
       const roiName=c.id.replace(/[^\w-]/g,'_')+'_'+name+(c.doubtful?'_DUDOSA':'')+'.roi';
       const rectangle=encodeRectangleROI(c.box);
-      const colour=c.doubtful?0xffff1493:([0xff16d891,0xffff8b38,0xffa78bfa,0xfffacc15,0xffeeeeee][c.cls]??0xff00e4ff);
+      const colour=c.doubtful?0xffff1493:([0xff16d891,0xffff8b38,0xff000000,0xfffacc15,0xffeeeeee][c.cls]??0xff00e4ff);
       new DataView(rectangle.buffer).setUint32(40,colour);
       all.push([roiName,rectangle]);
       rows.push({specimen:project.specimen,reviewer:project.reviewer,image_id:f.id,cell_id:c.id,class:name,legacy_class:c.legacyClass||'',doubtful:c.doubtful,doubt_note:c.doubtNote||'',doubt_reviewer:c.doubtReviewer||'',x1,y1,x2,y2,box_reviewed:c.boxReviewed,class_confirmed:c.classConfirmed,nucleus_visibility:c.nucleusVisibility});

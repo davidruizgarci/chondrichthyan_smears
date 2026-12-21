@@ -1,6 +1,6 @@
 {
   "version": "2026-12-18",
-  "build": "hand-pan-v7",
+  "build": "shortcuts-pan-v8",
   "roiSetImport": true,
   "cellTypeFilters": true,
   "stickyClassMode": true,
@@ -29,5 +29,9 @@
   "ctrlLeftToggleSelection": true,
   "collapsibleTools": true,
   "temporaryHandPan": true,
-  "manualDoubtOnly": true
+  "manualDoubtOnly": true,
+  "blackLymphocyteBoxes": true,
+  "temporaryFnPan": true,
+  "spacePanFallback": true,
+  "shortcutReference": true
 }

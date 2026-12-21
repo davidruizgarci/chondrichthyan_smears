@@ -28,3 +28,10 @@ footer{gap:12px;flex-wrap:wrap}
 .hand-pan.active{background:#214f62;color:white;border-color:#214f62}
 #canvasWrap canvas.hand-pan-active{cursor:grab}
 #canvasWrap canvas.hand-panning{cursor:grabbing}
+
+/* Shortcut reference and temporary navigation cursor. */
+.shortcut-help{margin-top:16px;border:1px solid #d5e0e4;border-radius:8px;padding:10px;font-size:13px;background:#f8fafb}
+.shortcut-help summary{cursor:pointer;font-weight:650;color:#214f62}
+.shortcut-help dl{margin:10px 0 0}.shortcut-help dt{font-weight:650;margin-top:9px}.shortcut-help dd{margin:2px 0 0;color:#526b74;line-height:1.35}
+#canvasWrap canvas.temporary-pan-ready{cursor:grab}
+#canvasWrap canvas.hand-panning{cursor:grabbing}

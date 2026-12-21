@@ -1,7 +1,7 @@
-import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=hand-pan-v7';
+import {validate,assignClass,changeBox,eligible,counts,exportsFor,upgrade,CLASSES,LABELS,label,removeDetection,restoreNucleus,matchesFilters} from './model.mjs?v=shortcuts-pan-v8';
 import {digest} from './storage.mjs';
-import {tiles,intersects,rect,invalidateTiles} from './review-grid.mjs?v=hand-pan-v7';
-import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=hand-pan-v7';
+import {tiles,intersects,rect,invalidateTiles} from './review-grid.mjs?v=shortcuts-pan-v8';
+import {importAnnotations,makeRevision,exportNewFolder,saveOrganized,preferredRevision,reviewBundle} from './single-image.mjs?v=shortcuts-pan-v8';
 // 1. Keep browser edits separate from immutable photographs and proposals.
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
 let project,folder,baseHash,index=0,selected=null,image=null,dirty=false,mode='select',gesture=null,history=[],busy=false,loadToken=0,files=null,readOnly=false,versions=[],activeSnapshot=null;
@@ -9,6 +9,23 @@ const view={scale:1,x:0,y:0};
 let handPan=false;
 function setHandPan(on){handPan=on;$('handPan').classList.toggle('active',on);$('handPan').setAttribute('aria-pressed',String(on));canvas.classList.toggle('hand-pan-active',on);canvas.classList.remove('hand-panning');}
 $('handPan').onclick=()=>setHandPan(!handPan);
+// Fn is exposed only on some keyboards. Space provides a portable temporary pan.
+let spacePan=false,fnPan=false;
+function clearTemporaryPan(){spacePan=false;fnPan=false;canvas.classList.remove('temporary-pan-ready');}
+function editingText(){const el=document.activeElement;return !!el&&(/INPUT|TEXTAREA|SELECT/.test(el.tagName)||el.isContentEditable);}
+document.addEventListener('keydown',e=>{
+  if(!image||busy||editingText())return;
+  if(e.key==='Fn'){fnPan=true;canvas.classList.add('temporary-pan-ready');return;}
+  if(e.code==='Space'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&(canvas.matches(':hover')||document.activeElement===canvas||document.activeElement===document.body)){
+    e.preventDefault();spacePan=true;canvas.classList.add('temporary-pan-ready');
+  }
+},true);
+document.addEventListener('keyup',e=>{
+  if(e.code==='Space')spacePan=false;
+  if(e.key==='Fn')fnPan=false;
+  if(!spacePan&&!fnPan)canvas.classList.remove('temporary-pan-ready');
+},true);
+window.addEventListener('blur',clearTemporaryPan);
 let selectedIds=new Set(),doubtReviewTarget=null;
 let classFilter='all',activeClass=null,gridVisible=localStorage.getItem('smear-review-grid')==='true',activeInspector='cell';
 const classFilters=[['classAll','all'],['classRBC',0],['classGranulocyte',1],['classLymphocyte',2],['classThrombocyte',3],['classOther',4],['classUnknown','unknown']];
@@ -141,7 +158,7 @@ function draw(){
 
   if($('showBoxes').checked)for(const c of field().cells){
     if(!visible(c))continue;
-    const [x,y,xx,yy]=c.box;ctx.strokeStyle=c.autoSuppressed?'#777777':c.nucleusVisibility==='incomplete'?'#ff3030':c.doubtful?'#ff1493':c.nuclearSuggestion?.prediction==='suspected_cut'&&!['complete','incomplete'].includes(c.nucleusVisibility)?'#ffb000':['#16d891','#ff8b38','#a78bfa','#facc15','#eeeeee'][c.cls]||'#00e4ff';ctx.setLineDash(c.doubtful?[6/view.scale,4/view.scale]:[]);ctx.lineWidth=(c.id===selected||selectedIds.has(c.id)?3:1.5)/view.scale;ctx.strokeRect(x,y,xx-x,yy-y);
+    const [x,y,xx,yy]=c.box;ctx.strokeStyle=c.autoSuppressed?'#777777':c.nucleusVisibility==='incomplete'?'#ff3030':c.doubtful?'#ff1493':c.nuclearSuggestion?.prediction==='suspected_cut'&&!['complete','incomplete'].includes(c.nucleusVisibility)?'#ffb000':['#16d891','#ff8b38','#000000','#facc15','#eeeeee'][c.cls]||'#00e4ff';ctx.setLineDash(c.doubtful?[6/view.scale,4/view.scale]:[]);ctx.lineWidth=(c.id===selected||selectedIds.has(c.id)?3:1.5)/view.scale;ctx.strokeRect(x,y,xx-x,yy-y);
     if(c.id===selected||selectedIds.has(c.id)){ctx.fillStyle='#fff';for(const [a,b] of [[x,y],[xx,y],[xx,yy],[x,yy]])ctx.fillRect(a-3/view.scale,b-3/view.scale,6/view.scale,6/view.scale);}
   }
   ctx.setLineDash([]);
@@ -162,7 +179,8 @@ const pointer=e=>{const r=canvas.getBoundingClientRect();return [(e.clientX-r.le
 canvas.onpointerdown=e=>{
   if(!image||busy)return;const q=pointer(e);canvas.setPointerCapture(e.pointerId);
   // The hand temporarily overrides the tool and classification mode without changing either.
-  if(handPan&&(e.button===0||e.button===1)){e.preventDefault();gesture={kind:'pan',start:[e.clientX,e.clientY],initial:[view.x,view.y]};canvas.classList.add('hand-panning');return;}
+  const temporaryPan=spacePan||fnPan||e.getModifierState?.('Fn')===true;
+  if((handPan||temporaryPan)&&(e.button===0||e.button===1)){e.preventDefault();gesture={kind:'pan',start:[e.clientX,e.clientY],initial:[view.x,view.y]};canvas.classList.add('hand-panning');return;}
   if(gridVisible&&!e.ctrlKey&&e.button===0&&!readOnly){for(const t of tiles(field().width,field().height)){const b=gridButton(t);if(q[0]>=b[0]&&q[0]<=b[2]&&q[1]>=b[1]&&q[1]<=b[3]){change(()=>{const f=field();f.reviewGrid??={size:500,reviewed:{}};if(f.reviewGrid.reviewed[t.key])delete f.reviewGrid.reviewed[t.key];else f.reviewGrid.reviewed[t.key]={reviewer:$('reviewer').value.trim(),at:new Date().toISOString()};},false);return;}}}
   // Ctrl + izquierda ajusta la selección. Ctrl + derecha elimina.
   if(e.ctrlKey&&(e.button===0||e.button===2)){
